@@ -30,15 +30,38 @@ class ToolName(str, Enum):
     Enumerated, closed set of tools the Planner is allowed to reference.
     Keeping this as an Enum (rather than a free string) means the model
     cannot invent a tool name that doesn't exist in the Executor.
+
+    Grouped by category to match tools/file_manager_tools.py,
+    tools/process_manager_tools.py, tools/system_monitor_tools.py.
     """
+
+    # -- File Manager (tools/file_manager_tools.py) ------------------------------
     LIST_FILES = "list_files"
+    CREATE_FOLDER = "create_folder"
+    CREATE_FILE = "create_file"
     READ_FILE = "read_file"
+    RENAME_ITEM = "rename_item"
     MOVE_FILE = "move_file"
-    COPY_FILE = "copy_file"
+    OPEN_APPLICATION = "open_application"
+    OPEN_FILE = "open_file"
+    SEARCH_FILES = "search_files"
+    GET_FILE_METADATA = "get_file_metadata"
+    ORGANIZE_FILES_BY_TYPE = "organize_files_by_type"
+    FIND_DUPLICATES = "find_duplicates"
     DELETE_FILE = "delete_file"
-    LIST_PROCESSES = "list_processes"
-    KILL_PROCESS = "kill_process"
-    GET_SYSTEM_INFO = "get_system_info"
+
+    # -- Process Manager (tools/process_manager_tools.py) ----------------
+    LIST_RUNNING_PROCESSES = "list_running_processes"
+    FIND_PROCESSES_BY_NAME = "find_processes_by_name"
+    LAUNCH_APPLICATION = "launch_application"
+    KILL_PROCESS_BY_PID = "kill_process_by_pid"
+
+    # -- System Monitor (tools/system_monitor_tools.py) -------------------
+    GET_CPU_USAGE = "get_cpu_usage"
+    GET_RAM_USAGE = "get_ram_usage"
+    GET_DISK_USAGE = "get_disk_usage"
+    GET_TOP_RESOURCE_PROCESSES = "get_top_resource_processes"
+    GET_SYSTEM_HEALTH_SUMMARY = "get_system_health_summary"
 
 
 class PlanStep(BaseModel):

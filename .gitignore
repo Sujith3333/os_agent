@@ -1,3 +1,16 @@
-tests/
-logs/
+# Python compiler cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Local environment variables
+.env
+
+# Virtual environment
 venv/
+
+# Log output directory
+logs/
+
+# Other Folders
+tests/

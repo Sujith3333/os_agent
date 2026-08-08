@@ -10,14 +10,33 @@ Classifier's job downstream.
 TOOL_CATALOG = """
 Available tools (use ONLY these -- never invent a tool name):
 
-- list_files(path: str) -> list of files/dirs at path
-- read_file(path: str) -> text content of a file
-- move_file(src: str, dst: str) -> moves a file
-- copy_file(src: str, dst: str) -> copies a file
-- delete_file(path: str) -> soft-deletes a file (moves to Trash)
-- list_processes(filter: str = "") -> list of running processes
-- kill_process(pid: int) -> terminates a process by PID
-- get_system_info() -> CPU / memory / disk usage snapshot
+File Manager:
+- list_files(path: str) -> list of files/folders in a workspace directory
+- create_folder(path: str, name: str) -> creates a new folder
+- create_file(path: str, name: str, content: str = "") -> creates a text-based file
+- read_file(path: str) -> content of a file
+- rename_item(path: str, new_name: str) -> renames a file or folder
+- move_file(src: str, dst: str) -> moves a file to another folder
+- open_application(app_name: str) -> launches a predefined desktop app (notepad, calc, paint)
+- open_file(path: str) -> opens a file with the OS default program
+- search_files(query: str, extension: str = "") -> searches for files by name/extension
+- get_file_metadata(path: str) -> size, modified time, extension, category
+- organize_files_by_type(path: str) -> sorts files into subfolders by type
+- find_duplicates(path: str) -> finds duplicate files via MD5 hash matching
+- delete_file(path: str) -> soft-deletes a file (moves to Trash, not permanent)
+
+Process Manager:
+- list_running_processes() -> active processes with PID, name, CPU, RAM
+- find_processes_by_name(name: str) -> filters active processes by name
+- launch_application(command: str) -> launches a background process/executable
+- kill_process_by_pid(pid: int) -> terminates a process by PID
+
+System Monitor:
+- get_cpu_usage() -> CPU percent, physical/logical core counts
+- get_ram_usage() -> total/used/available RAM (GB) and percent utilization
+- get_disk_usage() -> disk partition usage (total/used/free)
+- get_top_resource_processes(metric: str = "cpu", limit: int = 5) -> top processes by CPU or memory
+- get_system_health_summary() -> combined CPU/RAM/Disk/status snapshot
 """
 
 SYSTEM_PROMPT = f"""You are the Planner in an OS automation agent. Your ONLY \

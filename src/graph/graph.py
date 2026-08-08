@@ -121,17 +121,29 @@ def build_graph():
     return graph.compile()
 
 
-# Module-level compiled graph, ready to invoke:
+# Module-level compiled graph. NOTE: planner_node is async (it awaits the
+# Cloudflare HTTP call), so this graph must be invoked with `.ainvoke(...)`,
+# not `.invoke(...)`. LangGraph runs any sync nodes fine under ainvoke too.
+#
 #   from src.graph.graph import agent_graph
-#   result = agent_graph.invoke({"query": "delete temp files older than 30 days"})
+#   result = await agent_graph.ainvoke({"query": "delete temp files older than 30 days"})
 agent_graph = build_graph()
 
 
-if __name__ == "__main__":
-    # Quick manual smoke test
+async def _smoke_test() -> None:
     import json
 
-    result = agent_graph.invoke(
+    result = await agent_graph.ainvoke(
         {"query": "list the files in my Downloads folder", "context": None}
     )
     print(json.dumps(result.get("final_message"), indent=2))
+
+    # Clean up the pooled Planner's HTTP client on shutdown.
+    from src.graph.nodes import _planner
+    await _planner.aclose()
+
+
+if __name__ == "__main__":
+    import asyncio
+
+    asyncio.run(_smoke_test())

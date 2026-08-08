@@ -21,10 +21,10 @@ logger = logging.getLogger("graph.nodes")
 _planner = Planner()
 
 
-def planner_node(state: AgentState) -> dict:
+async def planner_node(state: AgentState) -> dict:
     """Planner (LLM): understand intent, draft a Plan."""
     try:
-        plan = _planner.plan(query=state["query"], context=state.get("context"))
+        plan = await _planner.plan(query=state["query"], context=state.get("context"))
     except PlannerError as exc:
         logger.error("Planner failed: %s", exc)
         return {
@@ -103,27 +103,57 @@ def refuse_node(state: AgentState) -> dict:
 def executor_node(state: AgentState) -> dict:
     """
     Tool Executor (plain Python, local tools only).
-    TODO: implement in src/executor/executor.py + src/executor/tools/*
-    Dispatch each PlanStep to its named tool function
-    (fs_tools / process_tools / system_tools). Never call subprocess
-    directly from here with unvalidated input.
+    Dispatch each PlanStep to its named tool function in src/executor/executor.py.
     """
+    from src.executor import execute_step
+
     plan = state.get("plan")
     results: list[StepResult] = []
-    if plan:
-        for step in plan.steps:
-            # Placeholder -- replace with real dispatch to tools/*.py
+    if not plan or not plan.steps:
+        return {"results": results}
+
+    for step in plan.steps:
+        try:
+            output = execute_step(step.tool.value, step.args)
+            if isinstance(output, str) and (output.startswith("Error") or output.startswith("Execution error:")):
+                results.append(
+                    StepResult(
+                        step_id=step.step_id,
+                        tool=step.tool.value,
+                        args=step.args,
+                        status="failed",
+                        verified=False,
+                        attempts=1,
+                        error=output,
+                    )
+                )
+                break
+            else:
+                results.append(
+                    StepResult(
+                        step_id=step.step_id,
+                        tool=step.tool.value,
+                        args=step.args,
+                        status="success",
+                        verified=False,
+                        attempts=1,
+                        error=None,
+                    )
+                )
+        except Exception as exc:
             results.append(
                 StepResult(
                     step_id=step.step_id,
                     tool=step.tool.value,
                     args=step.args,
-                    status="skipped",
+                    status="failed",
                     verified=False,
-                    attempts=0,
-                    error="executor not yet implemented",
+                    attempts=1,
+                    error=str(exc),
                 )
             )
+            break
+
     return {"results": results}
 
 
