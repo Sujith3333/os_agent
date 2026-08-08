@@ -1,8 +1,8 @@
 """
 Planner node.
 
-Calls GLM-4.7-Flash hosted on Cloudflare Workers AI, using Cloudflare's
-OpenAI-compatible /v1/chat/completions endpoint, and returns a validated
+Calls GLM-4.7-Flash hosted on Cloudflare Workers AI via LLM_Client
+(async httpx, pooled + retried -- see llm_client.py), and returns a validated
 Plan object (see schema.py). This is the ONLY node in the whole graph that
 talks to an LLM.
 """
@@ -11,11 +11,11 @@ from __future__ import annotations
 
 import json
 import logging
-import os
+from typing import Any
 
-from openai import OpenAI
 from pydantic import ValidationError
 
+from .llm_client import LLM_Client, LLMError
 from .prompts import SYSTEM_PROMPT, build_user_message
 from .schema import PLAN_JSON_SCHEMA, Plan
 
@@ -31,57 +31,61 @@ class PlannerError(Exception):
 class Planner:
     def __init__(
         self,
-        account_id: str | None = None,
-        api_token: str | None = None,
+        client: LLM_Client | None = None,
         model: str = CF_MODEL_ID,
-        max_retries: int = 2,
+        max_schema_retries: int = 2,
         temperature: float = 0.2,
     ) -> None:
-        account_id = account_id or os.environ["CLOUDFLARE_ACCOUNT_ID"]
-        api_token = api_token or os.environ["CLOUDFLARE_API_TOKEN"]
-
-        # Cloudflare exposes an OpenAI-compatible endpoint per account:
-        # https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1
-        base_url = f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1"
-
-        self.client = OpenAI(api_key=api_token, base_url=base_url)
+        # Owns its own transport client by default; can be injected for
+        # tests or to share one pooled client across multiple planners.
+        self._client = client or LLM_Client()
+        self._owns_client = client is None
         self.model = model
-        self.max_retries = max_retries
+        self.max_schema_retries = max_schema_retries
         self.temperature = temperature
 
-    def plan(self, query: str, context: str | None = None) -> Plan:
+    async def plan(self, query: str, context: str | None = None) -> Plan:
         """
         Turns a user query into a validated Plan. Retries on malformed JSON
-        / schema-validation failure up to `max_retries` times before raising.
+        / schema-validation failure up to `max_schema_retries` times before
+        raising. Transport-level retries (429/5xx/timeouts) are handled
+        separately, inside LLM_Client.
         """
-        messages = [
+        messages: list[dict[str, Any]] = [
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": build_user_message(query, context)},
         ]
 
         last_error: Exception | None = None
 
-        for attempt in range(1, self.max_retries + 2):  # first try + retries
+        for attempt in range(1, self.max_schema_retries + 2):
+            payload = {
+                "model": self.model,
+                "messages": messages,
+                "temperature": self.temperature,
+                "response_format": {
+                    "type": "json_schema",
+                    "json_schema": PLAN_JSON_SCHEMA,
+                },
+            }
+
             try:
-                response = self.client.chat.completions.create(
-                    model=self.model,
-                    messages=messages,
-                    temperature=self.temperature,
-                    response_format={
-                        "type": "json_schema",
-                        "json_schema": PLAN_JSON_SCHEMA,
-                    },
-                )
-                raw = response.choices[0].message.content
+                response = await self._client.chat_completion(payload)
+            except LLMError as exc:
+                # Transport already exhausted its own retries -- not a
+                # schema problem, no point retrying here. Fail loudly.
+                raise PlannerError(f"Planner transport failure: {exc}") from exc
+
+            raw = response["choices"][0]["message"].get("content")
+
+            try:
                 return self._parse_and_validate(raw, query)
 
             except (ValidationError, json.JSONDecodeError, ValueError) as exc:
                 last_error = exc
                 logger.warning(
-                    "Planner attempt %d/%d failed validation: %s",
-                    attempt,
-                    self.max_retries + 1,
-                    exc,
+                    "Planner attempt %d/%d failed schema validation: %s",
+                    attempt, self.max_schema_retries + 1, exc,
                 )
                 # Feed the error back to the model so it can self-correct.
                 messages.append({"role": "assistant", "content": str(raw)})
@@ -89,17 +93,17 @@ class Planner:
                     {
                         "role": "user",
                         "content": (
-                            "Your last response was not valid JSON matching the "
-                            f"required schema. Error: {exc}. Respond again with "
-                            "ONLY corrected JSON, no other text."
+                            "Your last response was not valid JSON matching "
+                            f"the required schema. Error: {exc}. Respond "
+                            "again with ONLY corrected JSON, no other text."
                         ),
                     }
                 )
                 continue
 
         raise PlannerError(
-            f"Planner failed to produce a valid plan after "
-            f"{self.max_retries + 1} attempts: {last_error}"
+            f"Planner failed to produce a schema-valid plan after "
+            f"{self.max_schema_retries + 1} attempts: {last_error}"
         )
 
     @staticmethod
@@ -124,3 +128,8 @@ class Planner:
             plan.query = query
 
         return plan
+
+    async def aclose(self) -> None:
+        """Closes the underlying transport client, if this Planner owns it."""
+        if self._owns_client:
+            await self._client.close()
