@@ -9,11 +9,14 @@ from .llm_client import LLMClient, LLMError
 from .prompts import SYSTEM_PROMPT, build_user_message
 from .schema import PLAN_JSON_SCHEMA, Plan
 
-from src.config import DEFAULT_MODEL
+import os
+from dotenv import load_dotenv
+
+load_dotenv()
 
 logger = logging.getLogger("planner")
 
-CF_MODEL_ID = DEFAULT_MODEL
+CF_MODEL_ID = os.getenv("DEFAULT_MODEL", "@cf/zhipuai/glm-4.7-flash")
 
 
 class PlannerError(Exception):
