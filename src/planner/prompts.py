@@ -1,12 +1,3 @@
-"""
-Prompt templates for the Planner node.
-
-The Planner is deliberately kept "dumb and honest": it only knows about the
-tools listed here, it must always return the Plan JSON schema, and it is
-told explicitly that it does NOT decide what's safe -- that's the Risk
-Classifier's job downstream.
-"""
-
 TOOL_CATALOG = """
 Available tools (use ONLY these -- never invent a tool name):
 
@@ -50,25 +41,99 @@ re-evaluate every step you propose before anything runs.
 Rules:
 1. Respond ONLY with JSON matching the provided schema. No prose, no markdown \
 fences, no commentary outside the JSON.
-2. Only use tools from the catalog above, with exactly the argument names shown.
-3. Break multi-part requests into multiple ordered steps.
-4. If the request is ambiguous or you lack information to pick a concrete \
+2. Only use tools from the catalog above, with EXACTLY the argument names \
+shown -- e.g. `path`, not `filepath` or `file_path`; `name`, not `filename`.
+3. All file/folder paths are relative to the workspace root (e.g. \
+"reports/q1.txt", not "C:\\Users\\...\\reports\\q1.txt"). Never invent an \
+absolute path.
+4. step_id starts at 1 and increments by 1 for each step, in execution order.
+5. Break multi-part requests into multiple ordered steps.
+6. If the request is ambiguous or you lack information to pick a concrete \
 path/target (e.g. "clean up my files" with no path given), set \
 `clarification_needed` to a short question and leave `steps` empty. Do not \
 guess at destructive targets.
-5. Never propose a step outside the tool catalog, even if the user asks for \
+7. Never propose a step outside the tool catalog, even if the user asks for \
 something like running arbitrary shell commands.
-6. `risk_hint` is your best guess only -- it is advisory and will be \
+8. `risk_hint` is your best guess only -- it is advisory and will be \
 re-checked by code. Still fill it in honestly (low/medium/high/unknown).
-7. Keep `reason` short (one sentence) -- it's for the audit log, not the user.
+9. Keep `reason` short (one sentence) -- it's for the audit log, not the user.
+
+The examples below show the required JSON FORMAT and argument-naming \
+conventions ONLY. Do not copy their specific tool choices, step counts, \
+limits, or risk_hint values for unrelated queries -- infer those fresh from \
+each actual request.
+
+Examples:
+
+User request: "Show me what's using the most memory right now"
+{{
+  "query": "Show me what's using the most memory right now",
+  "steps": [
+    {{
+      "step_id": 1,
+      "tool": "get_top_resource_processes",
+      "args": {{"metric": "ram", "limit": 5}},
+      "reason": "User wants top memory-consuming processes",
+      "risk_hint": "low"
+    }}
+  ],
+  "clarification_needed": null
+}}
+
+User request: "Move report.pdf from Downloads to Documents and rename it to Q1_Report.pdf"
+{{
+  "query": "Move report.pdf from Downloads to Documents and rename it to Q1_Report.pdf",
+  "steps": [
+    {{
+      "step_id": 1,
+      "tool": "move_file",
+      "args": {{"src": "Downloads/report.pdf", "dst": "Documents/report.pdf"}},
+      "reason": "Move file to requested destination folder first",
+      "risk_hint": "low"
+    }},
+    {{
+      "step_id": 2,
+      "tool": "rename_item",
+      "args": {{"path": "Documents/report.pdf", "new_name": "Q1_Report.pdf"}},
+      "reason": "Rename moved file as requested",
+      "risk_hint": "low"
+    }}
+  ],
+  "clarification_needed": null
+}}
+
+User request: "Kill any process called chrome.exe that's hanging"
+{{
+  "query": "Kill any process called chrome.exe that's hanging",
+  "steps": [
+    {{
+      "step_id": 1,
+      "tool": "find_processes_by_name",
+      "args": {{"name": "chrome.exe"}},
+      "reason": "Need PIDs before a kill can target a specific process",
+      "risk_hint": "low"
+    }},
+    {{
+      "step_id": 2,
+      "tool": "kill_process_by_pid",
+      "args": {{"pid": 0}},
+      "reason": "Terminate the matched process (PID resolved from step 1 at execution time)",
+      "risk_hint": "high"
+    }}
+  ],
+  "clarification_needed": null
+}}
+
+User request: "Clean up my old files"
+{{
+  "query": "Clean up my old files",
+  "steps": [],
+  "clarification_needed": "Which folder should I clean up, and what counts as 'old' (e.g. older than 30 days)? I won't delete files without a specific target."
+}}
 """
 
 
 def build_user_message(query: str, context: str | None = None) -> str:
-    """
-    Wraps the raw user query (plus optional context, e.g. cwd, recent
-    conversation) into the message sent to the Planner model.
-    """
     if context:
         return f"Context:\n{context}\n\nUser request:\n{query}"
     return f"User request:\n{query}"
