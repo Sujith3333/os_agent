@@ -1,3 +1,13 @@
+"""
+Async transport client for Cloudflare Workers AI's OpenAI-compatible
+/v1/chat/completions endpoint.
+
+This is the ONLY file in the project that speaks raw HTTP to Cloudflare.
+planner.py depends on this for transport (pooling, retries, timeouts) and
+handles prompt-building / schema validation itself -- keeping the two
+concerns separate so each is independently testable.
+"""
+
 from __future__ import annotations
 
 import asyncio
@@ -7,17 +17,37 @@ from typing import Any
 import httpx
 from dotenv import load_dotenv
 
+# Load environment variables from .env
 load_dotenv()
 
 logger = logging.getLogger("planner.client")
 
-RETRIABLE_STATUS_CODES = {429, 500, 502, 503, 504}
+# HTTP status codes that represent transient errors where retrying may succeed:
+# - 429: Too Many Requests (Rate Limited). The client has exceeded limit limits; retrying with backoff allows the quota to reset.
+# - 500: Internal Server Error. The server encountered an unexpected error. Often transient.
+# - 502: Bad Gateway. The gateway/proxy server received an invalid response from the upstream service.
+# - 503: Service Unavailable. The server is temporarily overloaded or undergoing maintenance.
+# - 504: Gateway Timeout. The gateway/proxy server timed out waiting for the upstream service.
+RETRIABLE_STATUS_CODES = {
+    429,  # Too Many Requests
+    500,  # Internal Server Error
+    502,  # Bad Gateway
+    503,  # Service Unavailable
+    504,  # Gateway Timeout
+}
+
 
 class LLMError(Exception):
     """Raised after retries are exhausted or on a non-retriable HTTP error."""
 
 
 class LLMClient:
+    """
+    Thin async wrapper around Cloudflare's OpenAI-compatible chat completions
+    endpoint. Owns connection pooling and retry/backoff so `Planner` doesn't
+    have to.
+    """
+
     def __init__(
         self,
         account_id: str | None = None,
@@ -38,12 +68,20 @@ class LLMClient:
             "Authorization": f"Bearer {self.api_token}",
             "Content-Type": "application/json",
         }
+        # One pooled client for the lifetime of this object -- reused across
+        # every call instead of opening a new TCP+TLS connection each time.
         self._http = httpx.AsyncClient(
             timeout=httpx.Timeout(timeout, connect=10.0),
             limits=httpx.Limits(max_keepalive_connections=10, max_connections=20),
         )
 
     async def chat_completion(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """
+        POSTs `payload` to the chat completions endpoint with retry-with-
+        backoff on retriable status codes (429/5xx) and timeouts. Raises
+        LLMError on non-retriable errors or exhausted retries.
+        Returns the parsed JSON response body.
+        """
         last_exc: Exception | None = None
 
         for attempt in range(self.max_retries + 1):
@@ -82,6 +120,7 @@ class LLMClient:
         raise LLMError(f"Exhausted retries: {last_exc}")
 
     async def close(self) -> None:
+        """Call on app shutdown to close the pooled connection cleanly."""
         await self._http.aclose()
 
     async def __aenter__(self) -> "LLMClient":

@@ -1,3 +1,12 @@
+"""
+Prompt templates for the Planner node.
+
+The Planner is deliberately kept "dumb and honest": it only knows about the
+tools listed here, it must always return the Plan JSON schema, and it is
+told explicitly that it does NOT decide what's safe -- that's the Risk
+Classifier's job downstream.
+"""
+
 TOOL_CATALOG = """
 Available tools (use ONLY these -- never invent a tool name):
 
@@ -14,7 +23,7 @@ File Manager:
 - get_file_metadata(path: str) -> size, modified time, extension, category
 - organize_files_by_type(path: str) -> sorts files into subfolders by type
 - find_duplicates(path: str) -> finds duplicate files via MD5 hash matching
-- delete_file(path: str) -> soft-deletes a file (moves to Trash, not permanent)
+- delete_file(file_name: str) -> soft-deletes a file (moves to Trash, not permanent)
 
 Process Manager:
 - list_running_processes() -> active processes with PID, name, CPU, RAM
@@ -134,6 +143,10 @@ User request: "Clean up my old files"
 
 
 def build_user_message(query: str, context: str | None = None) -> str:
+    """
+    Wraps the raw user query (plus optional context, e.g. cwd, recent
+    conversation) into the message sent to the Planner model.
+    """
     if context:
         return f"Context:\n{context}\n\nUser request:\n{query}"
     return f"User request:\n{query}"
