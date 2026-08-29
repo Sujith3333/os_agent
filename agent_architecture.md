@@ -6,7 +6,7 @@
                           ┌─────────────────────────────────┐
                           │ Planner Node                    │
                           │ Model: 1 LLM (e.g. GPT-4o-mini  │
-                          │        or Claude Haiku)         │
+                          │        or Claude Haiku)         │        ## Plan-and-Execute and ReAct Hybrid agent ##
                           │ Role:                           │
                           │ - Understand intent             │
                           │ - Break query into steps        │
