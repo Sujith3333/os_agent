@@ -11,17 +11,20 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from typing import Any
 
+from dotenv import load_dotenv
 from pydantic import ValidationError
 
 from .llm_client import LLMClient, LLMError
 from .prompts import SYSTEM_PROMPT, build_user_message
 from .schema import PLAN_JSON_SCHEMA, Plan
 
-logger = logging.getLogger("planner")
+# Ensure environment variables are loaded
+load_dotenv()
 
-CF_MODEL_ID = "@cf/zhipuai/glm-4.7-flash"
+logger = logging.getLogger("planner")
 
 
 class PlannerError(Exception):
@@ -32,7 +35,7 @@ class Planner:
     def __init__(
         self,
         client: LLMClient | None = None,
-        model: str = CF_MODEL_ID,
+        model: str | None = None,
         max_schema_retries: int = 2,
         temperature: float = 0.2,
     ) -> None:
@@ -40,7 +43,7 @@ class Planner:
         # tests or to share one pooled client across multiple planners.
         self._client = client or LLMClient()
         self._owns_client = client is None
-        self.model = model
+        self.model = model or os.getenv("DEFAULT_MODEL", "@cf/zai-org/glm-4.7-flash")
         self.max_schema_retries = max_schema_retries
         self.temperature = temperature
 
@@ -56,6 +59,7 @@ class Planner:
             {"role": "user", "content": build_user_message(query, context)},
         ]
 
+        logger.info("Drafting plan for query: '%s'", query)
         last_error: Exception | None = None
 
         for attempt in range(1, self.max_schema_retries + 2):
@@ -79,7 +83,12 @@ class Planner:
             raw = response["choices"][0]["message"].get("content")
 
             try:
-                return self._parse_and_validate(raw, query)
+                plan = self._parse_and_validate(raw, query)
+                if plan.clarification_needed:
+                    logger.info("Planner requested clarification: '%s'", plan.clarification_needed)
+                else:
+                    logger.info("Successfully drafted plan with %d step(s)", len(plan.steps))
+                return plan
 
             except (ValidationError, json.JSONDecodeError, ValueError) as exc:
                 last_error = exc

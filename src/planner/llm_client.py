@@ -115,7 +115,12 @@ class LLMClient:
                     raise LLMError(
                         f"Cloudflare request timed out after {self.max_retries + 1} attempts"
                     ) from exc
-                await asyncio.sleep(2**attempt)
+                backoff = 2**attempt
+                logger.warning(
+                    "Cloudflare request timed out on attempt %d/%d, backing off %ds...",
+                    attempt + 1, self.max_retries + 1, backoff,
+                )
+                await asyncio.sleep(backoff)
 
         raise LLMError(f"Exhausted retries: {last_exc}")
 

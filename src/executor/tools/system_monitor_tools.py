@@ -1,119 +1,131 @@
-import platform
-from datetime import datetime
-from typing import Any
+"""
+System Monitor tools -- LangChain @tool functions. All read-only.
+"""
+
+from __future__ import annotations
 
 import psutil
 from langchain_core.tools import tool
 
 
-def _bytes_to_gb(value: int | float) -> float:
-    return round(value / (1024**3), 2)
-
-
-@tool
-def get_cpu_usage(interval_seconds: float = 1.0) -> dict[str, Any] | str:
-    """
-    Return current CPU usage details.
-    """
+@tool(response_format="content_and_artifact")
+def get_cpu_usage() -> tuple[str, dict]:
+    """Returns CPU percentage, physical core count, and logical processor count."""
     try:
-        return {
-            "cpu_percent": psutil.cpu_percent(interval=interval_seconds),
-            "cpu_count_logical": psutil.cpu_count(logical=True),
-            "cpu_count_physical": psutil.cpu_count(logical=False),
+        data = {
+            "cpu_percent": psutil.cpu_percent(interval=0.3),
+            "physical_cores": psutil.cpu_count(logical=False),
+            "logical_cores": psutil.cpu_count(logical=True),
         }
+        return f"CPU usage: {data['cpu_percent']}%.", {"success": True, **data}
     except Exception as exc:
-        return f"Error reading CPU usage: {exc}"
+        return f"Error getting CPU usage: {exc}", {"success": False, "error": str(exc)}
 
 
-@tool
-def get_ram_usage() -> dict[str, Any] | str:
-    """
-    Return current RAM usage details.
-    """
+@tool(response_format="content_and_artifact")
+def get_ram_usage() -> tuple[str, dict]:
+    """Returns total, used, available RAM (in GB) and percentage utilization."""
     try:
-        memory = psutil.virtual_memory()
-        return {
-            "total_gb": _bytes_to_gb(memory.total),
-            "available_gb": _bytes_to_gb(memory.available),
-            "used_gb": _bytes_to_gb(memory.used),
-            "used_percent": memory.percent,
+        vm = psutil.virtual_memory()
+        gb = 1024**3
+        data = {
+            "total_gb": round(vm.total / gb, 2),
+            "used_gb": round(vm.used / gb, 2),
+            "available_gb": round(vm.available / gb, 2),
+            "percent_used": vm.percent,
         }
+        return f"RAM usage: {data['percent_used']}% ({data['used_gb']}/{data['total_gb']} GB).", {"success": True, **data}
     except Exception as exc:
-        return f"Error reading RAM usage: {exc}"
+        return f"Error getting RAM usage: {exc}", {"success": False, "error": str(exc)}
 
 
-@tool
-def get_disk_usage(path: str = ".") -> dict[str, Any] | str:
-    """
-    Return disk usage details for a path.
-    """
+@tool(response_format="content_and_artifact")
+def get_disk_usage() -> tuple[str, dict]:
+    """Returns disk partition usage statistics (total, used, free spaces)."""
     try:
-        disk = psutil.disk_usage(path)
-        return {
-            "path": path,
-            "total_gb": _bytes_to_gb(disk.total),
-            "used_gb": _bytes_to_gb(disk.used),
-            "free_gb": _bytes_to_gb(disk.free),
-            "used_percent": disk.percent,
+        gb = 1024**3
+        partitions = []
+        for part in psutil.disk_partitions(all=False):
+            try:
+                usage = psutil.disk_usage(part.mountpoint)
+            except PermissionError:
+                continue
+            partitions.append({
+                "mountpoint": part.mountpoint,
+                "total_gb": round(usage.total / gb, 2),
+                "used_gb": round(usage.used / gb, 2),
+                "free_gb": round(usage.free / gb, 2),
+                "percent_used": usage.percent,
+            })
+        return f"{len(partitions)} disk partition(s) reported.", {"success": True, "partitions": partitions}
+    except Exception as exc:
+        return f"Error getting disk usage: {exc}", {"success": False, "error": str(exc)}
+
+
+@tool(response_format="content_and_artifact")
+def get_top_resource_processes(metric: str = "cpu", limit: int = 5) -> tuple[str, dict]:
+    """Lists the top active processes consuming the most CPU or Memory resources."""
+    try:
+        key = "cpu_percent" if metric == "cpu" else "memory_percent"
+        procs = []
+        for p in psutil.process_iter(["pid", "name", "cpu_percent", "memory_percent"]):
+            try:
+                procs.append(p.info)
+            except (psutil.NoSuchProcess, psutil.AccessDenied):
+                continue
+        procs.sort(key=lambda p: p.get(key) or 0.0, reverse=True)
+        top = procs[:limit]
+        items = [
+            {"pid": p["pid"], "name": p["name"], "value": round(p.get(key) or 0.0, 2)}
+            for p in top
+        ]
+        return f"Top {len(items)} process(es) by {metric}.", {"success": True, "metric": metric, "items": items}
+    except Exception as exc:
+        return f"Error getting top processes: {exc}", {"success": False, "error": str(exc)}
+
+
+@tool(response_format="content_and_artifact")
+def get_system_health_summary() -> tuple[str, dict]:
+    """Provides a combined quick status of CPU, RAM, Disk, and system status."""
+    try:
+        # NOTE: tool.invoke(dict) with response_format="content_and_artifact"
+        # returns ONLY content -- the artifact is only returned when invoked
+        # with a full ToolCall. So we call the underlying implementations
+        # directly here rather than through .invoke().
+        cpu = {
+            "cpu_percent": psutil.cpu_percent(interval=0.3),
+            "physical_cores": psutil.cpu_count(logical=False),
+            "logical_cores": psutil.cpu_count(logical=True),
         }
-    except Exception as exc:
-        return f"Error reading disk usage: {exc}"
-
-
-@tool
-def get_top_resource_processes(limit: int = 5) -> list[dict[str, Any]] | str:
-    """
-    Return the top running processes by memory usage.
-    """
-    try:
-        processes = []
-        for process in psutil.process_iter(["pid", "name", "cpu_percent", "memory_info"]):
-            info = process.info
-            memory_info = info.get("memory_info")
-            processes.append(
-                {
-                    "pid": info.get("pid"),
-                    "name": info.get("name") or "unknown",
-                    "cpu_percent": info.get("cpu_percent") or 0.0,
-                    "memory_mb": round((memory_info.rss if memory_info else 0) / (1024**2), 2),
-                }
-            )
-
-        return sorted(processes, key=lambda item: item["memory_mb"], reverse=True)[:limit]
-    except Exception as exc:
-        return f"Error reading process usage: {exc}"
-
-
-@tool
-def get_system_health_summary() -> dict[str, Any] | str:
-    """
-    Return a read-only summary of CPU, RAM, disk, and OS health.
-    """
-    try:
-        cpu_percent = psutil.cpu_percent(interval=1)
-        memory = psutil.virtual_memory()
-        disk = psutil.disk_usage(".")
-
-        warnings = []
-        if cpu_percent >= 85:
-            warnings.append("CPU usage is high.")
-        if memory.percent >= 85:
-            warnings.append("RAM usage is high.")
-        if disk.percent >= 85:
-            warnings.append("Disk usage is high.")
-
-        status = "warning" if warnings else "healthy"
-        return {
-            "status": status,
-            "timestamp": datetime.now().isoformat(timespec="seconds"),
-            "os": platform.platform(),
-            "cpu_percent": cpu_percent,
-            "ram_used_percent": memory.percent,
-            "disk_used_percent": disk.percent,
-            "warnings": warnings,
+        vm = psutil.virtual_memory()
+        gb = 1024**3
+        ram = {
+            "total_gb": round(vm.total / gb, 2),
+            "used_gb": round(vm.used / gb, 2),
+            "available_gb": round(vm.available / gb, 2),
+            "percent_used": vm.percent,
         }
+        disk_partitions = []
+        for part in psutil.disk_partitions(all=False):
+            try:
+                usage = psutil.disk_usage(part.mountpoint)
+            except PermissionError:
+                continue
+            disk_partitions.append({
+                "mountpoint": part.mountpoint,
+                "total_gb": round(usage.total / gb, 2),
+                "used_gb": round(usage.used / gb, 2),
+                "free_gb": round(usage.free / gb, 2),
+                "percent_used": usage.percent,
+            })
+        disk = {"partitions": disk_partitions}
+
+        status = "ok"
+        if cpu["cpu_percent"] > 90 or ram["percent_used"] > 90:
+            status = "under_pressure"
+        return f"System status: {status}.", {"success": True, "cpu": cpu, "ram": ram, "disk": disk, "status": status}
     except Exception as exc:
-        return f"Error building health summary: {exc}"
+        return f"Error getting system health summary: {exc}", {"success": False, "error": str(exc)}
 
 
 SYSTEM_MONITOR_TOOLS = [
