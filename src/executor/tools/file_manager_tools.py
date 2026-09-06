@@ -1,463 +1,505 @@
+"""
+File Manager tools -- LangChain @tool functions.
+
+Each tool returns (content: str, artifact: dict) via
+response_format="content_and_artifact":
+  - content  -> human-readable result, shown in audit logs / chat
+  - artifact -> structured data, ALWAYS includes {"success": bool, ...}.
+                This is what src/executor/executor.py reads to detect
+                failure and what $step_N.output.field references resolve
+                against -- content alone (prose) can't support that.
+"""
+
+from __future__ import annotations
+
+import difflib
 import hashlib
-import mimetypes
 import os
 import shutil
 import subprocess
-from collections import defaultdict
+import sys
+import zipfile
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
 
 from langchain_core.tools import tool
 from send2trash import send2trash
 
+from ._workspace import get_workspace_root, workspace_path
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-WORKSPACE = PROJECT_ROOT / "workspace"
-WORKSPACE.mkdir(exist_ok=True)
-
-FILE_CATEGORIES = {
-    "Documents": {
-        ".pdf",
-        ".doc",
-        ".docx",
-        ".txt",
-        ".md",
-        ".rtf",
-        ".odt",
-    },
-    "Images": {
-        ".jpg",
-        ".jpeg",
-        ".png",
-        ".gif",
-        ".bmp",
-        ".svg",
-        ".webp",
-    },
-    "Videos": {
-        ".mp4",
-        ".mov",
-        ".avi",
-        ".mkv",
-        ".wmv",
-        ".webm",
-    },
-    "Audio": {
-        ".mp3",
-        ".wav",
-        ".aac",
-        ".flac",
-        ".m4a",
-    },
-    "Archives": {
-        ".zip",
-        ".rar",
-        ".7z",
-        ".tar",
-        ".gz",
-    },
-    "Code": {
-        ".py",
-        ".js",
-        ".ts",
-        ".tsx",
-        ".jsx",
-        ".html",
-        ".css",
-        ".json",
-        ".yaml",
-        ".yml",
-        ".java",
-        ".cpp",
-        ".c",
-    },
-    "Spreadsheets": {
-        ".csv",
-        ".xls",
-        ".xlsx",
-    },
+_ALLOWED_APPS: dict[str, list[str]] = {
+    "notepad": ["notepad.exe"] if sys.platform == "win32" else ["gedit"],
+    "calc": ["calc.exe"] if sys.platform == "win32" else ["gnome-calculator"],
+    "paint": ["mspaint.exe"] if sys.platform == "win32" else ["kolourpaint"],
 }
 
-APP_COMMANDS = {
-    "notepad": ["notepad.exe"],
-    "calculator": ["calc.exe"],
-    "calc": ["calc.exe"],
-    "paint": ["mspaint.exe"],
-    "explorer": ["explorer.exe"],
+_CATEGORY_BY_EXT: dict[str, str] = {
+    ".txt": "Documents", ".md": "Documents", ".doc": "Documents", ".docx": "Documents", ".pdf": "Documents",
+    ".png": "Images", ".jpg": "Images", ".jpeg": "Images", ".gif": "Images", ".svg": "Images",
+    ".mp3": "Audio", ".wav": "Audio",
+    ".mp4": "Video", ".mov": "Video",
+    ".zip": "Archives", ".tar": "Archives", ".gz": "Archives",
+    ".py": "Code", ".js": "Code", ".json": "Code", ".yaml": "Code", ".yml": "Code",
 }
 
 
-def _workspace_path(relative_path: str = ".") -> Path:
-    path = (WORKSPACE / relative_path).resolve()
-    if path != WORKSPACE and WORKSPACE not in path.parents:
-        raise ValueError("Path must stay inside the workspace folder.")
-    return path
-
-
-def _format_path(path: Path) -> str:
-    return str(path.relative_to(WORKSPACE))
-
-
-def _category_for(path: Path) -> str:
-    suffix = path.suffix.lower()
-    for category, extensions in FILE_CATEGORIES.items():
-        if suffix in extensions:
-            return category
-    return "Other"
-
-
-def _unique_destination(destination: Path) -> Path:
-    if not destination.exists():
-        return destination
-
-    stem = destination.stem
-    suffix = destination.suffix
-    parent = destination.parent
-    counter = 1
-
-    while True:
-        candidate = parent / f"{stem}_{counter}{suffix}"
-        if not candidate.exists():
-            return candidate
-        counter += 1
-
-
-def _file_hash(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as file:
-        for chunk in iter(lambda: file.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
-@tool
-def list_files(folder: str = ".") -> str:
-    """
-    List files and folders inside a workspace folder.
-    """
+@tool(response_format="content_and_artifact")
+def list_files(path: str = ".") -> tuple[str, dict]:
+    """Lists all files and folders in a specified workspace directory."""
     try:
-        folder_path = _workspace_path(folder)
-        if not folder_path.exists():
-            return f"Folder '{folder}' does not exist."
-        if not folder_path.is_dir():
-            return f"'{folder}' is not a folder."
-
-        items = sorted(folder_path.iterdir(), key=lambda item: (not item.is_dir(), item.name.lower()))
+        folder_path = path if path and path != "." else "."
+        p = workspace_path(folder_path)
+        items = [
+            {"name": item.name, "type": "folder" if item.is_dir() else "file"}
+            for item in sorted(p.iterdir())
+        ]
         if not items:
-            return "Folder is empty."
+            msg = f"No files or folders found in '{folder_path}'." if folder_path != "." else "No files or folders found."
+            return msg, {"success": True, "items": []}
 
-        lines = []
-        for item in items:
-            item_type = "folder" if item.is_dir() else "file"
-            lines.append(f"{item_type}: {_format_path(item)}")
-        return "\n".join(lines)
+        item_lines = [
+            f"📁 {item['name']}/" if item["type"] == "folder" else f"📄 {item['name']}"
+            for item in items
+        ]
+        header = f"Found {len(items)} item(s) in '{folder_path}':" if folder_path != "." else f"Found {len(items)} item(s):"
+        msg = f"{header}\n" + "\n".join(f"  {line}" for line in item_lines)
+        return msg, {"success": True, "items": items}
     except Exception as exc:
-        return f"Error listing files: {exc}"
+        return f"Error listing files: {exc}", {"success": False, "error": str(exc)}
 
 
-@tool
-def create_folder(folder_name: str) -> str:
-    """
-    Create a folder inside the workspace.
-    """
+@tool(response_format="content_and_artifact")
+def create_folder(name: str, path: str = ".") -> tuple[str, dict]:
+    """Creates a new folder inside the workspace root (or inside subfolder if path is provided)."""
     try:
-        path = _workspace_path(folder_name)
-        if path.exists():
-            return f"Folder '{folder_name}' already exists."
-
-        path.mkdir(parents=True)
-        return f"Folder '{folder_name}' created successfully."
+        folder_path = path if path and path != "." else "."
+        parent = workspace_path(folder_path)
+        target = parent / name
+        target.mkdir(parents=True, exist_ok=True)
+        rel = str(target.relative_to(Path(get_workspace_root()).resolve()))
+        msg = f"Folder '{name}' created in '{folder_path}'." if folder_path != "." else f"Folder '{name}' created successfully."
+        return msg, {"success": True, "path": rel}
     except Exception as exc:
-        return f"Error creating folder: {exc}"
+        return f"Error creating folder: {exc}", {"success": False, "error": str(exc)}
 
 
-@tool
-def create_file(file_name: str, content: str = "") -> str:
-    """
-    Create a text file inside the workspace.
-    """
+@tool(response_format="content_and_artifact")
+def create_file(name: str, path: str = ".", content: str = "") -> tuple[str, dict]:
+    """Creates a new text-based file in the workspace root (or inside subfolder if path is provided)."""
     try:
-        path = _workspace_path(file_name)
-        if path.exists():
-            return f"File '{file_name}' already exists."
-
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content, encoding="utf-8")
-        return f"File '{file_name}' created successfully."
+        folder_path = path if path and path != "." else "."
+        parent = workspace_path(folder_path)
+        parent.mkdir(parents=True, exist_ok=True)
+        target = parent / name
+        target.write_text(content, encoding="utf-8")
+        rel = str(target.relative_to(Path(get_workspace_root()).resolve()))
+        msg = f"File '{name}' created in '{folder_path}'." if folder_path != "." else f"File '{name}' created successfully."
+        return msg, {"success": True, "path": rel}
     except Exception as exc:
-        return f"Error creating file: {exc}"
+        return f"Error creating file: {exc}", {"success": False, "error": str(exc)}
 
 
-@tool
-def read_file(file_name: str) -> str:
-    """
-    Read a text file inside the workspace.
-    """
+@tool(response_format="content_and_artifact")
+def write_file(path: str, content: str = "", append: bool = False) -> tuple[str, dict]:
+    """Writes, overwrites, or appends text content to a file inside the workspace."""
     try:
-        path = _workspace_path(file_name)
-        if not path.exists():
-            return f"File '{file_name}' does not exist."
-        if not path.is_file():
-            return f"'{file_name}' is not a file."
-
-        return path.read_text(encoding="utf-8")
-    except UnicodeDecodeError:
-        return f"File '{file_name}' is not a readable UTF-8 text file."
+        target = workspace_path(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        mode = "a" if append else "w"
+        with target.open(mode, encoding="utf-8") as f:
+            f.write(content)
+        rel = str(target.relative_to(Path(get_workspace_root()).resolve()))
+        action = "appended to" if append else "written to"
+        msg = f"Content {action} to '{rel}' ({len(content)} characters)."
+        return msg, {"success": True, "path": rel, "bytes_written": len(content.encode("utf-8")), "appended": append}
     except Exception as exc:
-        return f"Error reading file: {exc}"
+        return f"Error writing to file: {exc}", {"success": False, "error": str(exc)}
 
 
-@tool
-def rename_item(old_name: str, new_name: str) -> str:
-    """
-    Rename a file or folder inside the workspace.
-    """
+@tool(response_format="content_and_artifact")
+def read_file(path: str) -> tuple[str, dict]:
+    """Reads and returns the content of a file inside the workspace."""
     try:
-        old_path = _workspace_path(old_name)
-        new_path = _workspace_path(new_name)
-
-        if not old_path.exists():
-            return f"'{old_name}' does not exist."
-        if new_path.exists():
-            return f"'{new_name}' already exists."
-
-        new_path.parent.mkdir(parents=True, exist_ok=True)
-        old_path.rename(new_path)
-        return f"Renamed '{old_name}' to '{new_name}'."
+        p = workspace_path(path)
+        text = p.read_text(encoding="utf-8", errors="replace")
+        return text, {"success": True, "content": text}
     except Exception as exc:
-        return f"Error renaming item: {exc}"
+        return f"Error reading file: {exc}", {"success": False, "error": str(exc)}
 
 
-@tool
-def move_file(source: str, destination_folder: str) -> str:
-    """
-    Move a file inside the workspace to another workspace folder.
-    """
+@tool(response_format="content_and_artifact")
+def rename_item(path: str, new_name: str) -> tuple[str, dict]:
+    """Renames a file or folder inside the workspace."""
     try:
-        source_path = _workspace_path(source)
-        destination_path = _workspace_path(destination_folder)
-
-        if not source_path.exists():
-            return f"File '{source}' does not exist."
-        if not source_path.is_file():
-            return f"'{source}' is not a file."
-
-        destination_path.mkdir(parents=True, exist_ok=True)
-        final_path = _unique_destination(destination_path / source_path.name)
-        shutil.move(str(source_path), str(final_path))
-        return f"Moved '{source}' to '{_format_path(final_path)}'."
+        p = workspace_path(path)
+        new_path = p.with_name(new_name)
+        p.rename(new_path)
+        rel = str(new_path.relative_to(Path(get_workspace_root()).resolve()))
+        return f"'{path}' renamed to '{new_name}'.", {"success": True, "path": rel}
     except Exception as exc:
-        return f"Error moving file: {exc}"
+        return f"Error renaming item: {exc}", {"success": False, "error": str(exc)}
 
 
-@tool
-def open_application(app_name: str) -> str:
-    """
-    Open an approved Windows application by name: notepad, calculator, calc, paint, explorer.
-    """
-    app_key = app_name.strip().lower()
-    if app_key not in APP_COMMANDS:
-        allowed = ", ".join(sorted(APP_COMMANDS))
-        return f"Application '{app_name}' is not approved. Approved apps: {allowed}."
-
+@tool(response_format="content_and_artifact")
+def move_file(src: str, dst: str) -> tuple[str, dict]:
+    """Moves a file from one folder to another."""
     try:
-        subprocess.Popen(APP_COMMANDS[app_key])
-        return f"Application '{app_name}' opened successfully."
+        source = workspace_path(src)
+        root = Path(get_workspace_root()).resolve()
+        dest = (root / dst).resolve()
+        dest.relative_to(root)  # raises ValueError if dst escapes workspace
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(source), str(dest))
+        rel = str(dest.relative_to(root))
+        return f"Moved '{src}' to '{dst}'.", {"success": True, "path": rel}
     except Exception as exc:
-        return f"Error opening application: {exc}"
+        return f"Error moving file: {exc}", {"success": False, "error": str(exc)}
 
 
-@tool
-def open_file(file_name: str) -> str:
-    """
-    Open a workspace file with the default Windows application.
-    """
+@tool(response_format="content_and_artifact")
+def open_application(app_name: str) -> tuple[str, dict]:
+    """Launches pre-defined system desktop applications (notepad, calc, paint)."""
     try:
-        path = _workspace_path(file_name)
-        if not path.exists():
-            return f"File '{file_name}' does not exist."
-        if not path.is_file():
-            return f"'{file_name}' is not a file."
-
-        os.startfile(path)
-        return f"File '{file_name}' opened successfully."
+        app = app_name.lower()
+        if app not in _ALLOWED_APPS:
+            raise ValueError(f"'{app_name}' is not a whitelisted application")
+        subprocess.Popen(_ALLOWED_APPS[app])  # noqa: S603 -- fixed whitelist
+        return f"Launched '{app_name}'.", {"success": True, "launched": app}
     except Exception as exc:
-        return f"Error opening file: {exc}"
+        return f"Error opening application: {exc}", {"success": False, "error": str(exc)}
 
 
-@tool
-def search_files(query: str, folder: str = ".", extension: str = "") -> str:
-    """
-    Search workspace files by filename and optional extension.
-    """
+@tool(response_format="content_and_artifact")
+def open_file(path: str) -> tuple[str, dict]:
+    """Opens a file using the host operating system's default program."""
     try:
-        folder_path = _workspace_path(folder)
-        if not folder_path.exists():
-            return f"Folder '{folder}' does not exist."
+        p = workspace_path(path)
+        if sys.platform == "win32":
+            os.startfile(p)  # type: ignore[attr-defined]
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", str(p)])
+        else:
+            subprocess.Popen(["xdg-open", str(p)])
+        return f"Opened '{path}'.", {"success": True, "opened": str(p)}
+    except Exception as exc:
+        return f"Error opening file: {exc}", {"success": False, "error": str(exc)}
 
-        normalized_query = query.lower().strip()
-        normalized_extension = extension.lower().strip()
-        if normalized_extension and not normalized_extension.startswith("."):
-            normalized_extension = f".{normalized_extension}"
 
+@tool(response_format="content_and_artifact")
+def search_files(query: str, extension: str = "") -> tuple[str, dict]:
+    """Searches for files matching a text query and/or file extension."""
+    try:
+        root = Path(get_workspace_root()).resolve()
+        q = query.lower()
+        items = []
+        for dirpath, _dirs, files in os.walk(root):
+            for fname in files:
+                if extension and not fname.endswith(extension):
+                    continue
+                if q and q not in fname.lower():
+                    continue
+                items.append({"path": str(Path(dirpath, fname).relative_to(root))})
+        if not items:
+            return "No matching files found.", {"success": True, "items": []}
+        item_lines = [f"  📄 {it['path']}" for it in items]
+        msg = f"Found {len(items)} matching file(s):\n" + "\n".join(item_lines)
+        return msg, {"success": True, "items": items}
+    except Exception as exc:
+        return f"Error searching files: {exc}", {"success": False, "error": str(exc)}
+
+
+@tool(response_format="content_and_artifact")
+def get_file_metadata(path: str) -> tuple[str, dict]:
+    """Retrieves details like file size, modified time, extension, and category."""
+    try:
+        p = workspace_path(path)
+        stat = p.stat()
+        ext = p.suffix.lower()
+        data = {
+            "size_bytes": stat.st_size,
+            "modified": datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc).isoformat(),
+            "extension": ext,
+            "category": _CATEGORY_BY_EXT.get(ext, "Other"),
+        }
+        return f"Metadata for '{path}': {data['size_bytes']} bytes, {data['category']}.", {"success": True, **data}
+    except Exception as exc:
+        return f"Error getting file metadata: {exc}", {"success": False, "error": str(exc)}
+
+
+@tool(response_format="content_and_artifact")
+def organize_files_by_type(path: str = ".") -> tuple[str, dict]:
+    """Sorts and moves files into organized subfolders (e.g. Documents, Images)."""
+    try:
+        folder_path = path if path and path != "." else "."
+        p = workspace_path(folder_path)
+        root = Path(get_workspace_root()).resolve()
+        moved = []
+        for item in list(p.iterdir()):
+            if item.is_dir():
+                continue
+            category = _CATEGORY_BY_EXT.get(item.suffix.lower(), "Other")
+            dest_dir = p / category
+            dest_dir.mkdir(exist_ok=True)
+            dest = dest_dir / item.name
+            shutil.move(str(item), str(dest))
+            moved.append(str(dest.relative_to(root)))
+        msg = f"Organized {len(moved)} file(s) in '{folder_path}'." if folder_path != "." else f"Organized {len(moved)} file(s) successfully."
+        return msg, {"success": True, "moved": moved}
+    except Exception as exc:
+        return f"Error organizing files: {exc}", {"success": False, "error": str(exc)}
+
+
+@tool(response_format="content_and_artifact")
+def find_duplicates(path: str = ".") -> tuple[str, dict]:
+    """Identifies duplicate files in a folder using MD5 hash matching."""
+    try:
+        folder_path = path if path and path != "." else "."
+        p = workspace_path(folder_path)
+        root = Path(get_workspace_root()).resolve()
+        hashes: dict[str, list[str]] = {}
+        for dirpath, _dirs, files in os.walk(p):
+            for fname in files:
+                fpath = Path(dirpath, fname)
+                digest = hashlib.md5(fpath.read_bytes()).hexdigest()
+                hashes.setdefault(digest, []).append(str(fpath.relative_to(root)))
+        groups = [g for g in hashes.values() if len(g) > 1]
+        if not groups:
+            msg = f"No duplicate files found in '{folder_path}'." if folder_path != "." else "No duplicate files found."
+            return msg, {"success": True, "duplicate_groups": []}
+
+        group_lines = []
+        for i, group in enumerate(groups, 1):
+            group_lines.append(f"  Group {i}:\n" + "\n".join(f"    - {f}" for f in group))
+        header = f"Found {len(groups)} duplicate group(s) in '{folder_path}':" if folder_path != "." else f"Found {len(groups)} duplicate group(s):"
+        msg = f"{header}\n" + "\n".join(group_lines)
+        return msg, {"success": True, "duplicate_groups": groups}
+    except Exception as exc:
+        return f"Error finding duplicates: {exc}", {"success": False, "error": str(exc)}
+
+
+@tool(response_format="content_and_artifact")
+def copy_file(src: str, dst: str) -> tuple[str, dict]:
+    """Copies a file or folder to a new destination within the workspace."""
+    try:
+        source = workspace_path(src)
+        root = Path(get_workspace_root()).resolve()
+        dest = workspace_path(dst)
+
+        if not source.exists():
+            return f"Source '{src}' does not exist.", {"success": False, "error": "not_found"}
+
+        if source.is_dir():
+            shutil.copytree(str(source), str(dest), dirs_exist_ok=True)
+        else:
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            if dest.is_dir():
+                dest = dest / source.name
+            shutil.copy2(str(source), str(dest))
+
+        rel = str(dest.relative_to(root))
+        return f"Copied '{src}' to '{dst}'.", {"success": True, "path": rel}
+    except Exception as exc:
+        return f"Error copying file: {exc}", {"success": False, "error": str(exc)}
+
+
+@tool(response_format="content_and_artifact")
+def zip_files(paths: list[str], output_zip: str) -> tuple[str, dict]:
+    """Compresses specified files and folders into a zip archive inside the workspace."""
+    try:
+        root = Path(get_workspace_root()).resolve()
+        zip_target = workspace_path(output_zip)
+        zip_target.parent.mkdir(parents=True, exist_ok=True)
+
+        count = 0
+        with zipfile.ZipFile(zip_target, "w", zipfile.ZIP_DEFLATED) as zf:
+            for p_str in paths:
+                p = workspace_path(p_str)
+                if not p.exists():
+                    continue
+                if p.is_file():
+                    arcname = p.name
+                    zf.write(p, arcname=arcname)
+                    count += 1
+                elif p.is_dir():
+                    for root_dir, _, files in os.walk(p):
+                        for f in files:
+                            file_path = Path(root_dir, f)
+                            arcname = str(file_path.relative_to(p.parent))
+                            zf.write(file_path, arcname=arcname)
+                            count += 1
+
+        rel = str(zip_target.relative_to(root))
+        return f"Compressed {count} item(s) into '{rel}'.", {"success": True, "path": rel, "files_count": count}
+    except Exception as exc:
+        return f"Error creating zip archive: {exc}", {"success": False, "error": str(exc)}
+
+
+@tool(response_format="content_and_artifact")
+def unzip_file(zip_path: str, extract_to: str = ".") -> tuple[str, dict]:
+    """Extracts a zip archive into a workspace folder with Zip-Slip path traversal protection."""
+    try:
+        source = workspace_path(zip_path)
+        dest_folder = extract_to if extract_to and extract_to != "." else "."
+        dest_dir = workspace_path(dest_folder)
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        root = Path(get_workspace_root()).resolve()
+
+        if not source.exists():
+            return f"Zip file '{zip_path}' does not exist.", {"success": False, "error": "not_found"}
+
+        extracted = []
+        with zipfile.ZipFile(source, "r") as zf:
+            for member in zf.infolist():
+                # Zip-Slip defense: validate target destination before extracting
+                target_path = (dest_dir / member.filename).resolve()
+                try:
+                    target_path.relative_to(dest_dir)
+                    target_path.relative_to(root)
+                except ValueError as exc:
+                    raise ValueError(f"Zip member '{member.filename}' attempts path traversal outside workspace") from exc
+
+                if member.is_dir():
+                    target_path.mkdir(parents=True, exist_ok=True)
+                else:
+                    target_path.parent.mkdir(parents=True, exist_ok=True)
+                    with zf.open(member) as source_file, target_path.open("wb") as target_file:
+                        shutil.copyfileobj(source_file, target_file)
+                    extracted.append(str(target_path.relative_to(root)))
+
+        msg = f"Extracted {len(extracted)} file(s) into '{dest_folder}'." if dest_folder != "." else f"Extracted {len(extracted)} file(s) successfully."
+        return msg, {"success": True, "extracted_files": extracted, "dest": str(dest_dir.relative_to(root))}
+    except Exception as exc:
+        return f"Error extracting zip file: {exc}", {"success": False, "error": str(exc)}
+
+
+@tool(response_format="content_and_artifact")
+def search_file_content(query: str, path: str = ".", extension: str = "") -> tuple[str, dict]:
+    """Searches for text content (grep) inside files in the workspace."""
+    try:
+        folder_path = path if path and path != "." else "."
+        start_dir = workspace_path(folder_path)
+        root = Path(get_workspace_root()).resolve()
+        q = query.lower()
         matches = []
-        for path in folder_path.rglob("*"):
-            if not path.is_file():
-                continue
-            if normalized_extension and path.suffix.lower() != normalized_extension:
-                continue
-            if normalized_query in path.name.lower():
-                matches.append(_format_path(path))
+
+        for dirpath, _, files in os.walk(start_dir):
+            for fname in files:
+                if extension and not fname.endswith(extension):
+                    continue
+                file_path = Path(dirpath, fname)
+                try:
+                    text = file_path.read_text(encoding="utf-8", errors="ignore")
+                except Exception:
+                    continue
+
+                for line_no, line in enumerate(text.splitlines(), 1):
+                    if q in line.lower():
+                        rel_file = str(file_path.relative_to(root))
+                        snippet = line.strip()
+                        if len(snippet) > 120:
+                            snippet = snippet[:117] + "..."
+                        matches.append({
+                            "file": rel_file,
+                            "line": line_no,
+                            "content": snippet,
+                        })
 
         if not matches:
-            return "No matching files found."
-        return "\n".join(sorted(matches))
+            return f"No matches found for '{query}'.", {"success": True, "query": query, "matches": []}
+
+        match_lines = [f"  📄 {m['file']}:L{m['line']}: {m['content']}" for m in matches[:20]]
+        if len(matches) > 20:
+            match_lines.append(f"  ... and {len(matches) - 20} more match(es).")
+
+        msg = f"Found {len(matches)} match(es) for '{query}':\n" + "\n".join(match_lines)
+        return msg, {"success": True, "query": query, "matches": matches}
     except Exception as exc:
-        return f"Error searching files: {exc}"
+        return f"Error searching file content: {exc}", {"success": False, "error": str(exc)}
 
 
-@tool
-def get_file_metadata(file_name: str) -> dict[str, Any] | str:
-    """
-    Return metadata for a workspace file.
-    """
+@tool(response_format="content_and_artifact")
+def count_lines_and_words(path: str) -> tuple[str, dict]:
+    """Counts total lines, words, and characters in a text or code file."""
     try:
-        path = _workspace_path(file_name)
-        if not path.exists():
-            return f"File '{file_name}' does not exist."
-        if not path.is_file():
-            return f"'{file_name}' is not a file."
+        target = workspace_path(path)
+        if not target.exists():
+            return f"File '{path}' does not exist.", {"success": False, "error": "not_found"}
+        if not target.is_file():
+            return f"'{path}' is not a file.", {"success": False, "error": "not_a_file"}
 
-        stat = path.stat()
-        mime_type, _ = mimetypes.guess_type(path.name)
-        return {
-            "path": _format_path(path),
-            "name": path.name,
-            "extension": path.suffix.lower(),
-            "category": _category_for(path),
-            "mime_type": mime_type or "unknown",
-            "size_bytes": stat.st_size,
-            "modified_timestamp": stat.st_mtime,
-        }
+        text = target.read_text(encoding="utf-8", errors="replace")
+        lines = len(text.splitlines())
+        words = len(text.split())
+        chars = len(text)
+        rel = str(target.relative_to(Path(get_workspace_root()).resolve()))
+
+        msg = f"'{path}': {lines} lines, {words} words, {chars} characters."
+        return msg, {"success": True, "lines": lines, "words": words, "characters": chars, "path": rel}
     except Exception as exc:
-        return f"Error reading metadata: {exc}"
+        return f"Error counting lines and words: {exc}", {"success": False, "error": str(exc)}
 
 
-@tool
-def organize_files_by_type(folder: str = ".", dry_run: bool = True) -> str:
-    """
-    Organize files in a workspace folder into type-based category folders.
-    Use dry_run=True to preview and dry_run=False to move files.
-    """
+@tool(response_format="content_and_artifact")
+def compare_files(path1: str, path2: str) -> tuple[str, dict]:
+    """Compares two text files and returns their unified diff."""
     try:
-        folder_path = _workspace_path(folder)
-        if not folder_path.exists():
-            return f"Folder '{folder}' does not exist."
-        if not folder_path.is_dir():
-            return f"'{folder}' is not a folder."
+        p1 = workspace_path(path1)
+        p2 = workspace_path(path2)
 
-        planned_moves = []
-        for path in folder_path.iterdir():
-            if not path.is_file():
-                continue
+        if not p1.exists():
+            return f"File '{path1}' does not exist.", {"success": False, "error": "not_found"}
+        if not p2.exists():
+            return f"File '{path2}' does not exist.", {"success": False, "error": "not_found"}
 
-            category = _category_for(path)
-            destination_folder = folder_path / category
-            destination = _unique_destination(destination_folder / path.name)
-            planned_moves.append((path, destination))
+        lines1 = p1.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
+        lines2 = p2.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
 
-        if not planned_moves:
-            return "No files found to organize."
+        diff = list(difflib.unified_diff(lines1, lines2, fromfile=path1, tofile=path2))
+        if not diff:
+            return f"Files '{path1}' and '{path2}' are identical.", {"success": True, "identical": True, "diff": ""}
 
-        if dry_run:
-            lines = ["Dry run: planned file organization:"]
-            lines.extend(
-                f"{_format_path(source)} -> {_format_path(destination)}"
-                for source, destination in planned_moves
-            )
-            return "\n".join(lines)
-
-        moved = []
-        for source, destination in planned_moves:
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            shutil.move(str(source), str(destination))
-            moved.append(f"{_format_path(source)} -> {_format_path(destination)}")
-
-        return "Organized files:\n" + "\n".join(moved)
+        diff_text = "".join(diff)
+        msg = f"Differences between '{path1}' and '{path2}':\n{diff_text}"
+        return msg, {"success": True, "identical": False, "diff": diff_text}
     except Exception as exc:
-        return f"Error organizing files: {exc}"
+        return f"Error comparing files: {exc}", {"success": False, "error": str(exc)}
 
 
-@tool
-def find_duplicates(folder: str = ".") -> str:
-    """
-    Find duplicate files in the workspace by size and SHA-256 hash.
-    """
-    try:
-        folder_path = _workspace_path(folder)
-        if not folder_path.exists():
-            return f"Folder '{folder}' does not exist."
-        if not folder_path.is_dir():
-            return f"'{folder}' is not a folder."
-
-        files_by_size = defaultdict(list)
-        for path in folder_path.rglob("*"):
-            if path.is_file():
-                files_by_size[path.stat().st_size].append(path)
-
-        duplicates = []
-        for same_size_files in files_by_size.values():
-            if len(same_size_files) < 2:
-                continue
-
-            files_by_hash = defaultdict(list)
-            for path in same_size_files:
-                files_by_hash[_file_hash(path)].append(path)
-
-            for same_hash_files in files_by_hash.values():
-                if len(same_hash_files) > 1:
-                    duplicates.append([_format_path(path) for path in same_hash_files])
-
-        if not duplicates:
-            return "No duplicate files found."
-
-        lines = ["Duplicate groups:"]
-        for index, group in enumerate(duplicates, start=1):
-            lines.append(f"Group {index}:")
-            lines.extend(f"- {file_name}" for file_name in group)
-        return "\n".join(lines)
-    except Exception as exc:
-        return f"Error finding duplicates: {exc}"
-
-
-@tool
-def delete_file(file_name: str) -> str:
+@tool(response_format="content_and_artifact")
+def delete_file(file_name: str) -> tuple[str, dict]:
     """
     Soft-delete a workspace file by moving it to the system Recycle Bin/Trash.
     """
     try:
-        path = _workspace_path(file_name)
+        path = workspace_path(file_name)
         if not path.exists():
-            return f"File '{file_name}' does not exist."
+            return f"File '{file_name}' does not exist.", {"success": False, "error": "not_found"}
         if not path.is_file():
-            return f"'{file_name}' is not a file."
+            return f"'{file_name}' is not a file.", {"success": False, "error": "not_a_file"}
 
         send2trash(str(path))
-        return f"File '{file_name}' moved to Trash successfully."
+        return f"File '{file_name}' moved to Trash successfully.", {"success": True, "deleted": str(path)}
     except Exception as exc:
-        return f"Error deleting file: {exc}"
+        return f"Error deleting file: {exc}", {"success": False, "error": str(exc)}
 
 
 FILE_TOOLS = [
     list_files,
     create_folder,
     create_file,
+    write_file,
     read_file,
+    copy_file,
     rename_item,
     move_file,
+    zip_files,
+    unzip_file,
+    search_files,
+    search_file_content,
+    count_lines_and_words,
+    compare_files,
     open_application,
     open_file,
-    search_files,
     get_file_metadata,
     organize_files_by_type,
     find_duplicates,

@@ -11,15 +11,22 @@ TOOL_CATALOG = """
 Available tools (use ONLY these -- never invent a tool name):
 
 File Manager:
-- list_files(path: str) -> list of files/folders in a workspace directory
-- create_folder(path: str, name: str) -> creates a new folder
-- create_file(path: str, name: str, content: str = "") -> creates a text-based file
+- list_files(path: str = ".") -> list of files/folders in a workspace directory (defaults to ".")
+- create_folder(name: str, path: str = ".") -> creates a new folder in workspace root (or subfolder if path given)
+- create_file(name: str, path: str = ".", content: str = "") -> creates a text-based file in workspace root (or subfolder if path given)
+- write_file(path: str, content: str = "", append: bool = False) -> writes, overwrites, or appends text content to a file
 - read_file(path: str) -> content of a file
+- copy_file(src: str, dst: str) -> copies a file or directory to a new location
 - rename_item(path: str, new_name: str) -> renames a file or folder
 - move_file(src: str, dst: str) -> moves a file to another folder
+- zip_files(paths: list[str], output_zip: str) -> compresses files/folders into a zip archive
+- unzip_file(zip_path: str, extract_to: str = ".") -> extracts a zip archive into a folder
+- search_files(query: str, extension: str = "") -> searches for files by name/extension
+- search_file_content(query: str, path: str = ".", extension: str = "") -> searches for text content inside files (grep)
+- count_lines_and_words(path: str) -> counts lines, words, and characters in a file
+- compare_files(path1: str, path2: str) -> compares two text files and outputs their diff
 - open_application(app_name: str) -> launches a predefined desktop app (notepad, calc, paint)
 - open_file(path: str) -> opens a file with the OS default program
-- search_files(query: str, extension: str = "") -> searches for files by name/extension
 - get_file_metadata(path: str) -> size, modified time, extension, category
 - organize_files_by_type(path: str) -> sorts files into subfolders by type
 - find_duplicates(path: str) -> finds duplicate files via MD5 hash matching
@@ -28,6 +35,7 @@ File Manager:
 Process Manager:
 - list_running_processes() -> active processes with PID, name, CPU, RAM
 - find_processes_by_name(name: str) -> filters active processes by name
+- get_process_details(pid: int) -> detailed status, CPU, RAM, threads, and path for a process
 - launch_application(command: str) -> launches a background process/executable
 - kill_process_by_pid(pid: int) -> terminates a process by PID
 
