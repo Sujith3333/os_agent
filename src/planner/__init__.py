@@ -1,6 +1,7 @@
 from .llm_client import LLMClient, LLMError
 from .planner import Planner, PlannerError
 from .schema import Plan, PlanStep, RiskHint, ToolName
+from .summarizer import Summarizer
 
 __all__ = [
     "Planner",
@@ -11,4 +12,5 @@ __all__ = [
     "PlanStep",
     "RiskHint",
     "ToolName",
+    "Summarizer",
 ]

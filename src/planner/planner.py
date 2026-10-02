@@ -81,6 +81,7 @@ class Planner:
                 raise PlannerError(f"Planner transport failure: {exc}") from exc
 
             raw = response["choices"][0]["message"].get("content")
+            logger.info("Cloudflare AI raw output:\n%s", raw)
 
             try:
                 plan = self._parse_and_validate(raw, query)
@@ -137,6 +138,10 @@ class Planner:
             plan.query = query
 
         return plan
+
+    async def warmup(self) -> None:
+        """Pre-warms the underlying HTTP connection pool."""
+        await self._client.warmup()
 
     async def aclose(self) -> None:
         """Closes the underlying transport client, if this Planner owns it."""

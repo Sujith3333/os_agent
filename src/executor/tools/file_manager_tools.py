@@ -100,17 +100,19 @@ def create_file(name: str, path: str = ".", content: str = "") -> tuple[str, dic
 
 
 @tool(response_format="content_and_artifact")
-def write_file(path: str, content: str = "", append: bool = False) -> tuple[str, dict]:
+def write_file(path: str, content: str = "", append: bool = False, new_line: bool = False) -> tuple[str, dict]:
     """Writes, overwrites, or appends text content to a file inside the workspace."""
     try:
         target = workspace_path(path)
         target.parent.mkdir(parents=True, exist_ok=True)
+        existing = target.read_text(encoding="utf-8", errors="replace") if target.exists() else ""
+        separator = "\n" if (append and new_line and existing and not existing.endswith("\n")) else ""
         mode = "a" if append else "w"
         with target.open(mode, encoding="utf-8") as f:
-            f.write(content)
+            f.write(separator + content)
         rel = str(target.relative_to(Path(get_workspace_root()).resolve()))
         action = "appended to" if append else "written to"
-        msg = f"Content {action} to '{rel}' ({len(content)} characters)."
+        msg = f"Content {action} '{rel}'."
         return msg, {"success": True, "path": rel, "bytes_written": len(content.encode("utf-8")), "appended": append}
     except Exception as exc:
         return f"Error writing to file: {exc}", {"success": False, "error": str(exc)}

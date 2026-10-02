@@ -8,7 +8,7 @@
                           │ Model: 1 LLM (e.g. GPT-4o-mini  │
                           │        or Claude Haiku)         │        ## Plan-and-Execute and ReAct Hybrid agent ##
                           │ Role:                           │
-                          │ - Understand intent             │
+                          │ - Understand intent             │     ## @cf/meta/llama-3.2-3b-instruct -> summarization ##
                           │ - Break query into steps        │
                           │ - Pick tools + draft a plan     │
                           └──────────────┬──────────────────┘
