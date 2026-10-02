@@ -9,7 +9,7 @@ Executor) ever parses free-form text from the model -- only this schema.
 from enum import Enum
 from typing import Any, Dict, Literal, Optional
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class RiskHint(str, Enum):
@@ -71,6 +71,9 @@ class ToolName(str, Enum):
     GET_TOP_RESOURCE_PROCESSES = "get_top_resource_processes"
     GET_SYSTEM_HEALTH_SUMMARY = "get_system_health_summary"
 
+    # -- Utility (tools/utility_tools.py) ----------------------------------
+    CALCULATE = "calculate"
+
 
 class PlanStep(BaseModel):
     step_id: int = Field(..., description="1-indexed order of execution")
@@ -104,8 +107,14 @@ class Plan(BaseModel):
     )
     clarification_needed: Optional[str] = Field(
         default=None,
-        description="If non-null, the Planner is asking the user a clarifying "
-        "question instead of proposing steps. steps should be empty in this case.",
+        description="Set when a TOOL request is ambiguous and needs more "
+        "info before a plan can be made. steps must be empty.",
+    )
+    direct_answer: Optional[str] = Field(
+        default=None,
+        description="Set when NO tool call is needed at all -- the query "
+        "is conversational (greeting, general question, explaining a prior "
+        "result, describing capabilities). steps must be empty.",
     )
 
     @field_validator("steps")
@@ -114,6 +123,32 @@ class Plan(BaseModel):
         if len(v) > 20:
             raise ValueError("Plan exceeds max allowed steps (20)")
         return v
+
+    @model_validator(mode="after")
+    def exactly_one_outcome(self) -> "Plan":
+        """
+        Exactly one of {steps non-empty, clarification_needed, direct_answer}
+        should be set. This is enforced in code (not just prompted for)
+        because a model that emits both a plan AND a direct_answer creates
+        an ambiguous routing decision downstream.
+        """
+        has_steps = len(self.steps) > 0
+        has_clarification = self.clarification_needed is not None
+        has_direct_answer = self.direct_answer is not None
+
+        outcomes = sum([has_steps, has_clarification, has_direct_answer])
+        if outcomes == 0:
+            raise ValueError(
+                "Plan has no steps, clarification_needed, or direct_answer -- "
+                "at least one outcome must be set"
+            )
+        if outcomes > 1:
+            raise ValueError(
+                "Plan must set exactly ONE of: steps, clarification_needed, "
+                "direct_answer -- got multiple"
+            )
+        return self
+
 
 # JSON Schema handed to Cloudflare's response_format (OpenAI-compatible JSON mode).
 # Kept hand-written (rather than Plan.model_json_schema()) so we control exactly
@@ -146,8 +181,9 @@ PLAN_JSON_SCHEMA: dict[str, Any] = {
                 },
             },
             "clarification_needed": {"type": ["string", "null"]},
+            "direct_answer": {"type": ["string", "null"]},
         },
-        "required": ["query", "steps", "clarification_needed"],
+        "required": ["query", "steps", "clarification_needed", "direct_answer"],
         "additionalProperties": False,
     },
 }

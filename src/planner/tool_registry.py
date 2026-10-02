@@ -39,6 +39,10 @@ GROUNDING_REQUIREMENTS: dict[str, dict[str, list[str]]] = {
         "grounded_args": [],  # path is user-specified directly; not grounded
         "acceptable_sources": [],
     },
+    "get_process_details": {
+        "grounded_args": ["pid"],
+        "acceptable_sources": ["find_processes_by_name", "list_running_processes"],
+    },
 }
 
 

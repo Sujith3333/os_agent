@@ -4,6 +4,7 @@ Process Manager tools -- LangChain @tool functions.
 
 from __future__ import annotations
 
+from collections import Counter
 import subprocess
 
 import psutil
@@ -30,7 +31,17 @@ def list_running_processes() -> tuple[str, dict]:
                 })
             except (psutil.NoSuchProcess, psutil.AccessDenied):
                 continue
-        return f"{len(items)} process(es) running.", {"success": True, "items": items}
+
+        if not items:
+            return "No running processes found.", {"success": True, "items": []}
+
+        counts = Counter(p["name"] for p in items if p.get("name"))
+        proc_lines = [
+            f"  • {name} ({count} instances)" if count > 1 else f"  • {name}"
+            for name, count in sorted(counts.items())
+        ]
+        msg = f"Running processes ({len(counts)} unique, {len(items)} total):\n" + "\n".join(proc_lines)
+        return msg, {"success": True, "items": items}
     except Exception as exc:
         return f"Error listing processes: {exc}", {"success": False, "error": str(exc)}
 
@@ -49,7 +60,7 @@ def find_processes_by_name(name: str) -> tuple[str, dict]:
                 continue
         if not items:
             return f"No running processes found matching '{name}'.", {"success": True, "items": []}
-        proc_lines = [f"  ⚙️ PID {p['pid']}: {p['name']}" for p in items]
+        proc_lines = [f"PID {p['pid']}: {p['name']}" for p in items]
         msg = f"Found {len(items)} process(es) matching '{name}':\n" + "\n".join(proc_lines)
         return msg, {"success": True, "items": items}
     except Exception as exc:
@@ -91,45 +102,85 @@ def kill_process_by_pid(pid: int) -> tuple[str, dict]:
 
 
 @tool(response_format="content_and_artifact")
-def get_process_details(pid: int) -> tuple[str, dict]:
-    """Retrieves detailed information (name, status, CPU, RAM, threads, path) for a specific process by PID."""
+def get_process_details(pid: int | list[int], name: str = "") -> tuple[str, dict]:
+    """Retrieves detailed information (name, status, CPU, RAM, threads, path) for a single process PID or a list of PIDs."""
     try:
-        pid = int(pid)
-        if not psutil.pid_exists(pid):
-            return f"PID {pid} does not exist (may have already exited).", {"success": False, "error": "not_found"}
+        pids = [int(p) for p in pid] if isinstance(pid, list) else [int(pid)]
+        if not pids:
+            target_str = f" for '{name}'" if name else ""
+            return f"No active processes found{target_str} (0 bytes RAM).", {
+                "success": True,
+                "items": [],
+            }
 
-        proc = psutil.Process(pid)
-        with proc.oneshot():
-            name = proc.name()
-            status = proc.status()
-            cpu_percent = proc.cpu_percent(interval=0.1)
-            mem_info = proc.memory_info()
-            ram_mb = round(mem_info.rss / (1024 * 1024), 2)
-            num_threads = proc.num_threads()
+        items = []
+
+        for p_id in pids:
+            if not psutil.pid_exists(p_id):
+                continue
             try:
-                exe_path = proc.exe()
-            except (psutil.AccessDenied, psutil.NoSuchProcess):
-                exe_path = "N/A"
+                proc = psutil.Process(p_id)
+                with proc.oneshot():
+                    proc_name = proc.name()
+                    status = proc.status()
+                    cpu_percent = proc.cpu_percent(interval=0.0)
+                    mem_info = proc.memory_info()
+                    ram_bytes = mem_info.rss
+                    num_threads = proc.num_threads()
+                    try:
+                        exe_path = proc.exe()
+                    except (psutil.AccessDenied, psutil.NoSuchProcess):
+                        exe_path = "N/A"
 
-        details = {
-            "pid": pid,
-            "name": name,
-            "status": status,
-            "cpu_percent": cpu_percent,
-            "ram_mb": ram_mb,
-            "num_threads": num_threads,
-            "exe": exe_path,
+                details = {
+                    "pid": p_id,
+                    "name": proc_name,
+                    "status": status,
+                    "cpu_percent": cpu_percent,
+                    "ram_bytes": ram_bytes,
+                    "num_threads": num_threads,
+                    "exe": exe_path,
+                }
+                items.append(details)
+            except (psutil.NoSuchProcess, psutil.AccessDenied):
+                continue
+
+        if not items:
+            target_str = f" for '{name}'" if name else ""
+            if len(pids) == 1:
+                return f"PID {pids[0]}{target_str} does not exist (may have already exited).", {"success": False, "error": "not_found"}
+            return f"None of the provided PIDs ({pids}){target_str} are active.", {"success": False, "error": "not_found"}
+
+        total_bytes = sum(item["ram_bytes"] for item in items)
+
+        if not name and items:
+            name = items[0]["name"]
+
+        if len(pids) == 1:
+            p = items[0]
+            msg = (
+                f"Process Details (PID {p['pid']}):\n"
+                f"  • Name: {p['name']}\n"
+                f"  • Status: {p['status']}\n"
+                f"  • Memory (RAM): {p['ram_bytes']} bytes\n"
+                f"  • Threads: {p['num_threads']}\n"
+                f"  • Path: {p['exe']}"
+            )
+        else:
+            proc_lines = [
+                f"  • PID {item['pid']} ({item['name']}): {item['ram_bytes']} bytes RAM"
+                for item in items
+            ]
+            label = f" for '{name}'" if name else ""
+            msg = (
+                f"Retrieved details for {len(items)} process(es){label} (Total RAM: {total_bytes} bytes):\n"
+                + "\n".join(proc_lines)
+            )
+
+        return msg, {
+            "success": True,
+            "items": items,
         }
-
-        msg = (
-            f"Process Details (PID {pid}):\n"
-            f"  • Name: {name}\n"
-            f"  • Status: {status}\n"
-            f"  • Memory (RAM): {ram_mb} MB\n"
-            f"  • Threads: {num_threads}\n"
-            f"  • Path: {exe_path}"
-        )
-        return msg, {"success": True, "details": details}
     except Exception as exc:
         return f"Error retrieving process details: {exc}", {"success": False, "error": str(exc)}
 

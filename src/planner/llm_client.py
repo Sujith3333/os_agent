@@ -75,6 +75,14 @@ class LLMClient:
             limits=httpx.Limits(max_keepalive_connections=10, max_connections=20),
         )
 
+    async def warmup(self) -> None:
+        """Pre-warms the DNS, TCP, and TLS connection in the background."""
+        try:
+            await self._http.get("https://api.cloudflare.com/cdn-cgi/trace")
+            logger.info("Cloudflare connection established and pre-warmed successfully")
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Warmup ping non-critical failure: %s", exc)
+
     async def chat_completion(self, payload: dict[str, Any]) -> dict[str, Any]:
         """
         POSTs `payload` to the chat completions endpoint with retry-with-
@@ -90,6 +98,10 @@ class LLMClient:
                     self._url, headers=self._headers, json=payload
                 )
                 response.raise_for_status()
+                logger.info(
+                    "Cloudflare AI HTTP %d response received (%d bytes)",
+                    response.status_code, len(response.content)
+                )
                 return response.json()
 
             except httpx.HTTPStatusError as exc:
