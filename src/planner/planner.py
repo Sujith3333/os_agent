@@ -38,6 +38,8 @@ class Planner:
         model: str | None = None,
         max_schema_retries: int = 2,
         temperature: float = 0.2,
+        prompt_updater: Any | None = None,
+        enable_few_shot: bool = True,
     ) -> None:
         # Owns its own transport client by default; can be injected for
         # tests or to share one pooled client across multiple planners.
@@ -46,6 +48,8 @@ class Planner:
         self.model = model or os.getenv("DEFAULT_MODEL", "@cf/zai-org/glm-4.7-flash")
         self.max_schema_retries = max_schema_retries
         self.temperature = temperature
+        self.enable_few_shot = enable_few_shot
+        self._prompt_updater = prompt_updater
 
     async def plan(self, query: str, context: str | None = None) -> Plan:
         """
@@ -54,8 +58,19 @@ class Planner:
         raising. Transport-level retries (429/5xx/timeouts) are handled
         separately, inside LLMClient.
         """
+        system_prompt = SYSTEM_PROMPT
+        if self.enable_few_shot and self._prompt_updater is not None:
+            try:
+                system_prompt = await self._prompt_updater.get_planner_system_prompt(query)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(
+                    "Prompt updater retrieval error (%s); using default static prompt.",
+                    exc,
+                )
+                system_prompt = SYSTEM_PROMPT
+
         messages: list[dict[str, Any]] = [
-            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "system", "content": system_prompt},
             {"role": "user", "content": build_user_message(query, context)},
         ]
 
@@ -144,6 +159,15 @@ class Planner:
         await self._client.warmup()
 
     async def aclose(self) -> None:
-        """Closes the underlying transport client, if this Planner owns it."""
+        """Closes the underlying transport client and prompt updater, if this Planner owns them."""
         if self._owns_client:
             await self._client.close()
+        if self._prompt_updater and hasattr(self._prompt_updater, "aclose"):
+            await self._prompt_updater.aclose()
+        elif (
+            self._prompt_updater
+            and hasattr(self._prompt_updater, "embeddings")
+            and hasattr(self._prompt_updater.embeddings, "close")
+        ):
+            await self._prompt_updater.embeddings.close()
+

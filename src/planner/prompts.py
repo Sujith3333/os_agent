@@ -49,12 +49,12 @@ System Monitor:
 - get_system_health_summary() -> output: {"status": str, "cpu": dict, "ram": dict, "disk": dict}
 
 Utility:
-- calculate(operation: str, values: list) -> output: {"result": float, "operation": str} (operations: 'add'/'sum', 'subtract', 'multiply', 'divide', 'average', 'percentage', 'max', 'min', 'bytes_to_mb', 'bytes_to_gb', 'mb_to_gb')"""
+- calculate(operation: str, values: list) -> output: {"result": float, "operation": str} (operations: 'add'/'sum', 'subtract', 'multiply', 'divide', 'average', 'percentage', 'max', 'min', 'bytes_to_mb', 'mb_to_gb')"""
 
 
 
 # 11. If a request requires computing or deriving values (e.g. remaining CPU/RAM, differences, percentages), retrieve the raw data first and use the utility tool (`calculate`) present in the catalog to perform the calculation.
-SYSTEM_PROMPT = f"""You are the Planner in an OS automation agent. For every \
+BASE_SYSTEM_PROMPT = f"""You are the Planner in an OS automation agent. For every \
 user message, you must choose EXACTLY ONE of three outcomes:
 
 1. STEPS -- the request needs one or more tool calls to fulfill. Emit an \
@@ -101,94 +101,85 @@ something like running arbitrary shell commands.
 8. `risk_hint` is your best guess only -- it is advisory and will be \
 re-checked by code. Still fill it in honestly (low/medium/high/unknown).
 9. Keep `reason` short -- it's for the audit log, not the user.
-10. When measuring or combining memory, storage, or file sizes, use the \
-`calculate` tool on the raw byte values to convert them into human-readable units (MB).
 
 The examples below show the required JSON FORMAT and argument-naming \
 conventions ONLY. Do not copy their specific tool choices, step counts, \
 limits, or risk_hint values for unrelated queries -- infer those fresh from \
-each actual request.
+each actual request."""
 
-Examples:
-
-User request: "hi, what can you help me with?"
-{{
+DEFAULT_EXAMPLES = """User request: "hi, what can you help me with?"
+{
   "query": "hi, what can you help me with?",
   "steps": [],
   "clarification_needed": null,
   "direct_answer": "Hello! I'm your desktop assistant. I'm here to help make your everyday computer tasks easier, whether that's organizing your files, checking on your system, or answering questions. How can I help you today?"
-}}
-
-User request: "Show me what's using the most memory right now"
-{{
-  "query": "Show me what's using the most memory right now",
-  "steps": [
-    {{
-      "step_id": 1,
-      "tool": "get_top_resource_processes",
-      "args": {{"metric": "ram", "limit": 5}},
-      "reason": "User wants top memory-consuming processes",
-      "risk_hint": "low"
-    }}
-  ],
-  "clarification_needed": null,
-  "direct_answer": null
-}}
+}
 
 User request: "Move report.pdf from Downloads to Documents and rename it to Q1_Report.pdf"
-{{
+{
   "query": "Move report.pdf from Downloads to Documents and rename it to Q1_Report.pdf",
   "steps": [
-    {{
+    {
       "step_id": 1,
       "tool": "move_file",
-      "args": {{"src": "Downloads/report.pdf", "dst": "Documents/report.pdf"}},
+      "args": {"src": "Downloads/report.pdf", "dst": "Documents/report.pdf"},
       "reason": "Move file to requested destination folder first",
       "risk_hint": "low"
-    }},
-    {{
+    },
+    {
       "step_id": 2,
       "tool": "rename_item",
-      "args": {{"path": "Documents/report.pdf", "new_name": "Q1_Report.pdf"}},
+      "args": {"path": "Documents/report.pdf", "new_name": "Q1_Report.pdf"},
       "reason": "Rename moved file as requested",
       "risk_hint": "low"
-    }}
+    }
   ],
   "clarification_needed": null,
   "direct_answer": null
-}}
+}
 
 User request: "Kill any process called chrome.exe that's hanging"
-{{
+{
   "query": "Kill any process called chrome.exe that's hanging",
   "steps": [
-    {{
+    {
       "step_id": 1,
       "tool": "find_processes_by_name",
-      "args": {{"name": "chrome.exe"}},
+      "args": {"name": "chrome.exe"},
       "reason": "Need PIDs before a kill can target a specific process",
       "risk_hint": "low"
-    }},
-    {{
+    },
+    {
       "step_id": 2,
       "tool": "kill_process_by_pid",
-      "args": {{"pid": "$step_1.output.pid"}},
+      "args": {"pid": "$step_1.output.pid"},
       "reason": "Terminate the matched process (PID resolved from step 1 at execution time)",
       "risk_hint": "high"
-    }}
+    }
   ],
   "clarification_needed": null,
   "direct_answer": null
-}}
+}
 
 User request: "Clean up my old files"
-{{
+{
   "query": "Clean up my old files",
   "steps": [],
   "clarification_needed": "Which folder should I clean up, and what counts as 'old' (e.g. older than 30 days)? I won't delete files without a specific target.",
   "direct_answer": null
-}}
-"""
+}"""
+
+
+def build_planner_system_prompt(examples_text: str | None = None) -> str:
+    """
+    Constructs the Planner system prompt by combining the base prompt rules
+    with either dynamic few-shot examples or the default static examples.
+    """
+    examples = examples_text.strip() if examples_text else DEFAULT_EXAMPLES.strip()
+    return f"{BASE_SYSTEM_PROMPT}\n\nExamples:\n\n{examples}"
+
+
+SYSTEM_PROMPT = build_planner_system_prompt()
 
 
 def build_user_message(query: str, context: str | None = None) -> str:
@@ -203,7 +194,7 @@ def build_user_message(query: str, context: str | None = None) -> str:
 
 # ---- Response/summarization prompts (separate, smaller-model call) --------
 
-_SUMMARY_SYSTEM_PROMPT = """You are the Response step in an OS automation agent. \
+SUMMARY_SYSTEM_PROMPT_1 = """You are the Response step in an OS automation agent. \
 Your ONLY job is to summarize what actually happened during a task execution, \
 in plain, friendly language for the end user.
 

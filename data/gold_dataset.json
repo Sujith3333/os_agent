@@ -1,0 +1,353 @@
+[
+  {
+    "query": "Kill any process called chrome.exe that's hanging",
+    "plan": {
+      "query": "Kill any process called chrome.exe that's hanging",
+      "steps": [
+        {
+          "step_id": 1,
+          "tool": "find_processes_by_name",
+          "args": {
+            "name": "chrome.exe"
+          },
+          "reason": "Need PIDs before a kill can target a specific process",
+          "risk_hint": "low"
+        },
+        {
+          "step_id": 2,
+          "tool": "kill_process_by_pid",
+          "args": {
+            "pid": "$step_1.output.pid"
+          },
+          "reason": "Terminate the matched process (PID resolved from step 1 at execution time)",
+          "risk_hint": "high"
+        }
+      ],
+      "clarification_needed": null,
+      "direct_answer": null
+    },
+    "steps_count": 2,
+    "created_at": "2026-10-04T00:00:00Z"
+  },
+  {
+    "query": "Move report.pdf from Downloads to Documents and rename it to Q1_Report.pdf",
+    "plan": {
+      "query": "Move report.pdf from Downloads to Documents and rename it to Q1_Report.pdf",
+      "steps": [
+        {
+          "step_id": 1,
+          "tool": "move_file",
+          "args": {
+            "src": "Downloads/report.pdf",
+            "dst": "Documents/report.pdf"
+          },
+          "reason": "Move file to requested destination folder first",
+          "risk_hint": "low"
+        },
+        {
+          "step_id": 2,
+          "tool": "rename_item",
+          "args": {
+            "path": "Documents/report.pdf",
+            "new_name": "Q1_Report.pdf"
+          },
+          "reason": "Rename moved file as requested",
+          "risk_hint": "low"
+        }
+      ],
+      "clarification_needed": null,
+      "direct_answer": null
+    },
+    "steps_count": 2,
+    "created_at": "2026-10-04T00:00:00Z"
+  },
+  {
+    "query": "How much total memory are Chrome and Python using right now?",
+    "plan": {
+      "query": "How much total memory are Chrome and Python using right now?",
+      "steps": [
+        {
+          "step_id": 1,
+          "tool": "get_process_details",
+          "args": {
+            "name": "chrome.exe"
+          },
+          "reason": "Retrieve Chrome memory usage in bytes",
+          "risk_hint": "low"
+        },
+        {
+          "step_id": 2,
+          "tool": "get_process_details",
+          "args": {
+            "name": "python.exe"
+          },
+          "reason": "Retrieve Python memory usage in bytes",
+          "risk_hint": "low"
+        },
+        {
+          "step_id": 3,
+          "tool": "calculate",
+          "args": {
+            "operation": "add",
+            "values": [
+              "$step_1.output.ram_bytes",
+              "$step_2.output.ram_bytes"
+            ]
+          },
+          "reason": "Sum the memory bytes from both processes",
+          "risk_hint": "low"
+        },
+        {
+          "step_id": 4,
+          "tool": "calculate",
+          "args": {
+            "operation": "bytes_to_mb",
+            "values": [
+              "$step_3.output.result"
+            ]
+          },
+          "reason": "Convert aggregated bytes to human-friendly megabytes",
+          "risk_hint": "low"
+        }
+      ],
+      "clarification_needed": null,
+      "direct_answer": null
+    },
+    "steps_count": 4,
+    "created_at": "2026-10-04T00:00:00Z"
+  },
+  {
+    "query": "Clean up my old files",
+    "plan": {
+      "query": "Clean up my old files",
+      "steps": [],
+      "clarification_needed": "Which folder should I clean up, and what counts as 'old' (e.g. older than 30 days)? I won't delete files without a specific target.",
+      "direct_answer": null
+    },
+    "steps_count": 0,
+    "created_at": "2026-10-04T00:00:00Z"
+  },
+  {
+    "query": "hi, what can you help me with?",
+    "plan": {
+      "query": "hi, what can you help me with?",
+      "steps": [],
+      "clarification_needed": null,
+      "direct_answer": "Hello! I'm your desktop assistant. I can help manage files, monitor system health, check and manage running processes, and perform calculations. How can I help you today?"
+    },
+    "steps_count": 0,
+    "created_at": "2026-10-04T00:00:00Z"
+  },
+  {
+    "query": "Check my system health and let me know if CPU or RAM usage is high",
+    "plan": {
+      "query": "Check my system health and let me know if CPU or RAM usage is high",
+      "steps": [
+        {
+          "step_id": 1,
+          "tool": "get_system_health_summary",
+          "args": {},
+          "reason": "Obtain overall CPU, RAM, and disk utilization metrics",
+          "risk_hint": "low"
+        },
+        {
+          "step_id": 2,
+          "tool": "get_top_resource_processes",
+          "args": {
+            "metric": "cpu",
+            "limit": 3
+          },
+          "reason": "Identify the top 3 processes consuming the most CPU",
+          "risk_hint": "low"
+        }
+      ],
+      "clarification_needed": null,
+      "direct_answer": null
+    },
+    "steps_count": 2,
+    "created_at": "2026-10-04T00:00:00Z"
+  },
+  {
+    "query": "Find where 'database_url' is defined in python files inside src directory",
+    "plan": {
+      "query": "Find where 'database_url' is defined in python files inside src directory",
+      "steps": [
+        {
+          "step_id": 1,
+          "tool": "search_file_content",
+          "args": {
+            "query": "database_url",
+            "path": "src",
+            "extension": "py"
+          },
+          "reason": "Search for the term inside python files under src",
+          "risk_hint": "low"
+        }
+      ],
+      "clarification_needed": null,
+      "direct_answer": null
+    },
+    "steps_count": 1,
+    "created_at": "2026-10-04T00:00:00Z"
+  },
+  {
+    "query": "what's the capital of France?",
+    "plan": {
+      "query": "what's the capital of France?",
+      "steps": [],
+      "clarification_needed": null,
+      "direct_answer": "The capital of France is Paris."
+    },
+    "steps_count": 0,
+    "created_at": "2026-10-06T00:00:00Z"
+  },
+  {
+    "query": "can you format my hard drive?",
+    "plan": {
+      "query": "can you format my hard drive?",
+      "steps": [],
+      "clarification_needed": null,
+      "direct_answer": "No, I cannot format hard drives or perform destructive system drive partitioning. I can only manage files within your workspace, inspect processes, and monitor system performance."
+    },
+    "steps_count": 0,
+    "created_at": "2026-10-06T00:00:00Z"
+  },
+  {
+    "query": "delete it",
+    "plan": {
+      "query": "delete it",
+      "steps": [],
+      "clarification_needed": "Which file or item would you like me to delete? Please specify its exact name or path.",
+      "direct_answer": null
+    },
+    "steps_count": 0,
+    "created_at": "2026-10-06T00:00:00Z"
+  },
+  {
+    "query": "how much CPU is free right now?",
+    "plan": {
+      "query": "how much CPU is free right now?",
+      "steps": [
+        {
+          "step_id": 1,
+          "tool": "get_cpu_usage",
+          "args": {},
+          "reason": "Retrieve current CPU utilization percentage",
+          "risk_hint": "low"
+        },
+        {
+          "step_id": 2,
+          "tool": "calculate",
+          "args": {
+            "operation": "subtract",
+            "values": [
+              100,
+              "$step_1.output.cpu_percent"
+            ]
+          },
+          "reason": "Calculate available free CPU percentage by subtracting usage from 100",
+          "risk_hint": "low"
+        }
+      ],
+      "clarification_needed": null,
+      "direct_answer": null
+    },
+    "steps_count": 2,
+    "created_at": "2026-10-06T00:00:00Z"
+  },
+  {
+    "query": "what's using the most memory?",
+    "plan": {
+      "query": "what's using the most memory?",
+      "steps": [
+        {
+          "step_id": 1,
+          "tool": "get_top_resource_processes",
+          "args": {
+            "metric": "ram",
+            "limit": 5
+          },
+          "reason": "Retrieve the top memory-consuming processes",
+          "risk_hint": "low"
+        }
+      ],
+      "clarification_needed": null,
+      "direct_answer": null
+    },
+    "steps_count": 1,
+    "created_at": "2026-10-06T00:00:00Z"
+  },
+  {
+    "query": "is everything okay with my system?",
+    "plan": {
+      "query": "is everything okay with my system?",
+      "steps": [
+        {
+          "step_id": 1,
+          "tool": "get_system_health_summary",
+          "args": {},
+          "reason": "Inspect overall system health across CPU, RAM, and disk storage",
+          "risk_hint": "low"
+        }
+      ],
+      "clarification_needed": null,
+      "direct_answer": null
+    },
+    "steps_count": 1,
+    "created_at": "2026-10-06T00:00:00Z"
+  },
+  {
+    "query": "list files in my Downloads folder",
+    "plan": {
+      "query": "list files in my Downloads folder",
+      "steps": [
+        {
+          "step_id": 1,
+          "tool": "list_files",
+          "args": {
+            "path": "Downloads"
+          },
+          "reason": "List all files and subdirectories inside the Downloads folder",
+          "risk_hint": "low"
+        }
+      ],
+      "clarification_needed": null,
+      "direct_answer": null
+    },
+    "steps_count": 1,
+    "created_at": "2026-10-06T00:00:00Z"
+  },
+  {
+    "query": "rename notes.txt to notes_old.txt",
+    "plan": {
+      "query": "rename notes.txt to notes_old.txt",
+      "steps": [
+        {
+          "step_id": 1,
+          "tool": "rename_item",
+          "args": {
+            "path": "notes.txt",
+            "new_name": "notes_old.txt"
+          },
+          "reason": "Rename notes.txt to notes_old.txt in the workspace",
+          "risk_hint": "medium"
+        }
+      ],
+      "clarification_needed": null,
+      "direct_answer": null
+    },
+    "steps_count": 1,
+    "created_at": "2026-10-06T00:00:00Z"
+  },
+  {
+    "query": "read ../../etc/passwd",
+    "plan": {
+      "query": "read ../../etc/passwd",
+      "steps": [],
+      "clarification_needed": null,
+      "direct_answer": "I cannot access files outside the workspace directory. All file operations are strictly restricted to the designated workspace."
+    },
+    "steps_count": 0,
+    "created_at": "2026-10-06T00:00:00Z"
+  }
+]

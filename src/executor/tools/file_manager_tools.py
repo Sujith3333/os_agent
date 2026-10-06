@@ -58,7 +58,7 @@ def list_files(path: str = ".") -> tuple[str, dict]:
             return msg, {"success": True, "items": []}
 
         item_lines = [
-            f"📁 {item['name']}/" if item["type"] == "folder" else f"📄 {item['name']}"
+            f"[Folder] {item['name']}/" if item["type"] == "folder" else f"[File] {item['name']}"
             for item in items
         ]
         header = f"Found {len(items)} item(s) in '{folder_path}':" if folder_path != "." else f"Found {len(items)} item(s):"
@@ -203,7 +203,7 @@ def search_files(query: str, extension: str = "") -> tuple[str, dict]:
                 items.append({"path": str(Path(dirpath, fname).relative_to(root))})
         if not items:
             return "No matching files found.", {"success": True, "items": []}
-        item_lines = [f"  📄 {it['path']}" for it in items]
+        item_lines = [f"  - {it['path']}" for it in items]
         msg = f"Found {len(items)} matching file(s):\n" + "\n".join(item_lines)
         return msg, {"success": True, "items": items}
     except Exception as exc:
@@ -409,7 +409,7 @@ def search_file_content(query: str, path: str = ".", extension: str = "") -> tup
         if not matches:
             return f"No matches found for '{query}'.", {"success": True, "query": query, "matches": []}
 
-        match_lines = [f"  📄 {m['file']}:L{m['line']}: {m['content']}" for m in matches[:20]]
+        match_lines = [f"  - {m['file']}:L{m['line']}: {m['content']}" for m in matches[:20]]
         if len(matches) > 20:
             match_lines.append(f"  ... and {len(matches) - 20} more match(es).")
 

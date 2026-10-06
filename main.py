@@ -10,8 +10,10 @@ from __future__ import annotations
 
 import asyncio
 import os
-import sys
 from pathlib import Path
+import shutil
+import subprocess
+import sys
 
 from dotenv import load_dotenv
 
@@ -22,10 +24,10 @@ WORKSPACE_ROOT = os.getenv("AGENT_WORKSPACE_ROOT", os.path.join(os.getcwd(), "wo
 Path(WORKSPACE_ROOT).mkdir(parents=True, exist_ok=True)
 os.environ["AGENT_WORKSPACE_ROOT"] = WORKSPACE_ROOT  # ensure it's set for tool modules too
 
-import shutil
-import subprocess
-
+from src.graph.graph import build_graph
+from src.graph.nodes import _planner, _summarizer
 from src.logging import get_logger, setup_logging
+from src.utility import LoadingSpinner
 
 setup_logging()
 logger = get_logger("main")
@@ -62,12 +64,6 @@ def _spawn_development_log_window(log_path: Path) -> subprocess.Popen | None:
     except Exception as exc:  # noqa: BLE001
         logger.warning("Could not spawn live log viewer terminal: %s", exc)
         return None
-
-# These imports read AGENT_WORKSPACE_ROOT / CLOUDFLARE_* at module load time,
-# so they must come after load_dotenv() + the workspace setup above.
-from src.graph.graph import build_graph  # noqa: E402
-from src.graph.nodes import _planner, _summarizer  # noqa: E402
-from src.utility import LoadingSpinner  # noqa: E402
 
 
 def cli_approval_hook(preview: str) -> bool:
@@ -162,8 +158,14 @@ async def main() -> None:
     async with LoadingSpinner("Establishing connection..."):
         try:
             await _planner.warmup()
+            # Ensure few-shot vector store is seeded if empty, reusing the existing instance
+            if _planner._prompt_updater:
+                vs = _planner._prompt_updater.vector_store
+                emb = _planner._prompt_updater.embeddings
+                if vs.count() == 0:
+                    await vs.seed_if_empty(emb)
         except Exception as exc:  # noqa: BLE001
-            logger.warning("Cloudflare connection warmup issue: %s", exc)
+            logger.warning("Connection warmup issue: %s", exc)
 
     graph = build_graph()
     session_history: list[dict[str, str]] = []

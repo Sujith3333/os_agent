@@ -9,7 +9,7 @@ from langchain_core.tools import tool
 
 
 @tool(response_format="content_and_artifact")
-def calculate(operation: str, values: list[Any]) -> tuple[str, dict]:
+def calculate(operation: str, values: Any) -> tuple[str, dict]:
     """Performs mathematical and resource calculations for OS and system data.
     Supported operations:
       - 'add' (or 'sum'): Sum of all numbers (e.g., total RAM or file sizes).
@@ -25,8 +25,8 @@ def calculate(operation: str, values: list[Any]) -> tuple[str, dict]:
       - 'mb_to_gb': Converts Megabytes (values[0]) to Gigabytes (GB).
     """
     try:
-        if not values:
-            return "Error: 'values' list cannot be empty.", {"success": False, "error": "empty_values"}
+        if not isinstance(values, (list, tuple)):
+            values = [values]
 
         try:
             flat_values: list[float] = []
@@ -38,6 +38,9 @@ def calculate(operation: str, values: list[Any]) -> tuple[str, dict]:
             values = flat_values
         except (ValueError, TypeError) as exc:
             return f"Error: all elements in 'values' must be numbers. {exc}", {"success": False, "error": "invalid_values"}
+
+        if not values:
+            return "Error: 'values' list cannot be empty.", {"success": False, "error": "empty_values"}
 
         op = operation.lower().strip()
         unit = ""
@@ -70,11 +73,21 @@ def calculate(operation: str, values: list[Any]) -> tuple[str, dict]:
         elif op == "min":
             result = min(values)
         elif op == "bytes_to_mb":
-            result = round(values[0] / (1024 ** 2), 2)
-            unit = "MB"
+            mb = round(values[0] / (1024 ** 2), 2)
+            if mb >= 1024:
+                result = round(values[0] / (1024 ** 3), 2)
+                unit = "GB"
+            else:
+                result = mb
+                unit = "MB"
         elif op == "bytes_to_gb":
-            result = round(values[0] / (1024 ** 3), 2)
-            unit = "GB"
+            gb = round(values[0] / (1024 ** 3), 2)
+            if 0 < gb < 1.0:
+                result = round(values[0] / (1024 ** 2), 2)
+                unit = "MB"
+            else:
+                result = gb
+                unit = "GB"
         elif op == "mb_to_gb":
             result = round(values[0] / 1024, 2)
             unit = "GB"
