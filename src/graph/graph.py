@@ -21,11 +21,16 @@ final_message for manual follow-up.
 
 from __future__ import annotations
 
+import asyncio
+import json
+
 from langgraph.graph import END, StateGraph
 
 from src.verifier import MAX_ATTEMPTS
 
 from .nodes import (
+    _planner,
+    _summarizer,
     audit_node,
     auto_execute_node,
     executor_node,
@@ -172,20 +177,15 @@ agent_graph = build_graph()
 
 
 async def _smoke_test() -> None:
-    import json
-
     result = await agent_graph.ainvoke(
         {"query": "list the files in my Downloads folder", "context": None}
     )
     print(json.dumps(result.get("final_message"), indent=2))
 
     # Clean up the pooled Planner's and Summarizer's HTTP clients on shutdown.
-    from src.graph.nodes import _planner, _summarizer
     await _planner.aclose()
     await _summarizer.aclose()
 
 
 if __name__ == "__main__":
-    import asyncio
-
     asyncio.run(_smoke_test())

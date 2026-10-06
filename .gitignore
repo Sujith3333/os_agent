@@ -17,3 +17,4 @@ tests/
 
 # Workspace
 agent_workspace/
+data/vector_store/

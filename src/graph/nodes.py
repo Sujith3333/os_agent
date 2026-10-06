@@ -16,6 +16,9 @@ load_dotenv()
 
 from src.audit import AuditEntry, append_entry
 from src.confirm import confirm_plan
+from src.executor import run_plan
+from src.executor.executor import _invoke_tool
+from src.memory import FewShotPromptUpdater
 from src.planner import Planner, PlannerError, Summarizer
 from src.risk import classify
 from src.verifier import steps_needing_escalation, steps_needing_retry, verify_results
@@ -24,8 +27,9 @@ from .state import AgentState
 
 logger = logging.getLogger("graph.nodes")
 
-# Single shared Planner and Summarizer instances (holding pooled HTTP clients).
-_planner = Planner()
+# Single shared FewShotPromptUpdater, Planner, and Summarizer instances (holding pooled clients).
+_prompt_updater = FewShotPromptUpdater()
+_planner = Planner(prompt_updater=_prompt_updater)
 _summarizer = Summarizer()
 
 # Root directory the agent is allowed to touch. All Planner-emitted paths
@@ -195,15 +199,11 @@ def executor_node(state: AgentState) -> dict:
     workspace_root = state.get("workspace_root") or WORKSPACE_ROOT
     existing_results = state.get("results", [])
 
-    from src.executor import run_plan
-
     if not existing_results:
         results = run_plan(plan, workspace_root)
         return {"results": results}
 
     # Retry pass: only re-run steps the verifier flagged, in place.
-    from src.executor.executor import _invoke_tool  # local import, avoids cycle at module load
-
     results_by_id = {r["step_id"]: r for r in existing_results}
     retry_ids = {
         r["step_id"] for r in existing_results

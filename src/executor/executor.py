@@ -28,6 +28,8 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+import psutil
+
 from src.planner.schema import Plan, PlanStep
 from src.graph.state import StepResult
 from src.planner.tool_registry import is_reference, parse_reference
@@ -165,8 +167,6 @@ def _pre_execution_guard(tool_name: str, resolved_args: dict, workspace_root: st
                 raise GuardViolationError(str(exc)) from exc
 
     if tool_name == "kill_process_by_pid":
-        import psutil  # local import keeps this module's top-level light
-
         pid = int(resolved_args["pid"])
         if psutil.pid_exists(pid):
             name = psutil.Process(pid).name()

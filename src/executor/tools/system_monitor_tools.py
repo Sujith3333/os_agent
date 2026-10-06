@@ -57,7 +57,15 @@ def get_disk_usage() -> tuple[str, dict]:
                 "free_gb": round(usage.free / gb, 2),
                 "percent_used": usage.percent,
             })
-        return f"{len(partitions)} disk partition(s) reported.", {"success": True, "partitions": partitions}
+        if not partitions:
+            return "No disk partitions found.", {"success": True, "partitions": []}
+
+        part_lines = [
+            f"{p['mountpoint']} (Total: {p['total_gb']} GB, Used: {p['used_gb']} GB, Free: {p['free_gb']} GB)"
+            for p in partitions
+        ]
+        msg = "Disk usage: " + "; ".join(part_lines)
+        return msg, {"success": True, "partitions": partitions}
     except Exception as exc:
         return f"Error getting disk usage: {exc}", {"success": False, "error": str(exc)}
 
@@ -79,7 +87,9 @@ def get_top_resource_processes(metric: str = "cpu", limit: int = 5) -> tuple[str
             {"pid": p["pid"], "name": p["name"], "value": round(p.get(key) or 0.0, 2)}
             for p in top
         ]
-        return f"Top {len(items)} process(es) by {metric}.", {"success": True, "metric": metric, "items": items}
+        top_lines = [f"{p['name']} ({p['value']}%)" for p in items]
+        msg = f"Top {len(items)} process(es) by {metric}: " + ", ".join(top_lines) if items else "No processes found."
+        return msg, {"success": True, "metric": metric, "items": items}
     except Exception as exc:
         return f"Error getting top processes: {exc}", {"success": False, "error": str(exc)}
 
@@ -123,7 +133,9 @@ def get_system_health_summary() -> tuple[str, dict]:
         status = "ok"
         if cpu["cpu_percent"] > 90 or ram["percent_used"] > 90:
             status = "under_pressure"
-        return f"System status: {status}.", {"success": True, "cpu": cpu, "ram": ram, "disk": disk, "status": status}
+        disk_str = ", ".join(f"{p['mountpoint']} {p['used_gb']}/{p['total_gb']} GB" for p in disk_partitions)
+        msg = f"System status: {status} (CPU {cpu['cpu_percent']}%, RAM {ram['used_gb']}/{ram['total_gb']} GB, Disk: {disk_str})."
+        return msg, {"success": True, "cpu": cpu, "ram": ram, "disk": disk, "status": status}
     except Exception as exc:
         return f"Error getting system health summary: {exc}", {"success": False, "error": str(exc)}
 

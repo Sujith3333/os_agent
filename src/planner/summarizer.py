@@ -15,25 +15,31 @@ the schema is load-bearing for the whole safety pipeline).
 from __future__ import annotations
 
 import logging
+import os
+
+from dotenv import load_dotenv
 
 from .llm_client import LLMClient, LLMError
 from .prompts import SUMMARY_SYSTEM_PROMPT, build_summary_user_message, build_refusal_user_message
 
+load_dotenv()
+
 logger = logging.getLogger("summarizer")
 
-SUMMARY_MODEL_ID = "@cf/meta/llama-3.2-3b-instruct"
+DEFAULT_SUMMARIZER_MODEL = "@cf/meta/llama-3.2-3b-instruct"
+SUMMARY_MODEL_ID = os.getenv("SUMMARIZER_MODEL", os.getenv("SUMMARY_MODEL", DEFAULT_SUMMARIZER_MODEL))
 
 
 class Summarizer:
     def __init__(
         self,
         client: LLMClient | None = None,
-        model: str = SUMMARY_MODEL_ID,
+        model: str | None = None,
         temperature: float = 0.3,
     ) -> None:
         self._client = client or LLMClient()
         self._owns_client = client is None
-        self.model = model
+        self.model = model or os.getenv("SUMMARIZER_MODEL", os.getenv("SUMMARY_MODEL", DEFAULT_SUMMARIZER_MODEL))
         self.temperature = temperature
 
     async def summarize(

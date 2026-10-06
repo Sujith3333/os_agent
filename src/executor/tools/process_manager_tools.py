@@ -37,7 +37,7 @@ def list_running_processes() -> tuple[str, dict]:
 
         counts = Counter(p["name"] for p in items if p.get("name"))
         proc_lines = [
-            f"  • {name} ({count} instances)" if count > 1 else f"  • {name}"
+            f"  - {name} ({count} instances)" if count > 1 else f"  - {name}"
             for name, count in sorted(counts.items())
         ]
         msg = f"Running processes ({len(counts)} unique, {len(items)} total):\n" + "\n".join(proc_lines)
@@ -160,15 +160,15 @@ def get_process_details(pid: int | list[int], name: str = "") -> tuple[str, dict
             p = items[0]
             msg = (
                 f"Process Details (PID {p['pid']}):\n"
-                f"  • Name: {p['name']}\n"
-                f"  • Status: {p['status']}\n"
-                f"  • Memory (RAM): {p['ram_bytes']} bytes\n"
-                f"  • Threads: {p['num_threads']}\n"
-                f"  • Path: {p['exe']}"
+                f"  - Name: {p['name']}\n"
+                f"  - Status: {p['status']}\n"
+                f"  - Memory (RAM): {p['ram_bytes']} bytes\n"
+                f"  - Threads: {p['num_threads']}\n"
+                f"  - Path: {p['exe']}"
             )
         else:
             proc_lines = [
-                f"  • PID {item['pid']} ({item['name']}): {item['ram_bytes']} bytes RAM"
+                f"  - PID {item['pid']} ({item['name']}): {item['ram_bytes']} bytes RAM"
                 for item in items
             ]
             label = f" for '{name}'" if name else ""
