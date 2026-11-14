@@ -1,11 +1,3 @@
-"""
-CLI entrypoint for the OS agent.
-
-IMPORTANT: load_dotenv() must run before importing anything from src.graph
-or src.executor.tools -- several modules read env vars (CLOUDFLARE_*,
-AGENT_WORKSPACE_ROOT) at import time into module-level constants.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -17,12 +9,11 @@ import sys
 
 from dotenv import load_dotenv
 
-load_dotenv()  # must run before the src.* imports below
+load_dotenv()
 
-# Default workspace, created if missing, before any tool/node touches it.
 WORKSPACE_ROOT = os.getenv("AGENT_WORKSPACE_ROOT", os.path.join(os.getcwd(), "workspace"))
 Path(WORKSPACE_ROOT).mkdir(parents=True, exist_ok=True)
-os.environ["AGENT_WORKSPACE_ROOT"] = WORKSPACE_ROOT  # ensure it's set for tool modules too
+os.environ["AGENT_WORKSPACE_ROOT"] = WORKSPACE_ROOT
 
 from src.graph.graph import build_graph
 from src.graph.nodes import _planner, _summarizer
@@ -34,7 +25,6 @@ logger = get_logger("main")
 
 ENVIRONMENT = os.getenv("ENVIRONMENT", "production").lower()
 
-
 def _spawn_development_log_window(log_path: Path) -> subprocess.Popen | None:
     """In development mode, automatically spawns a dedicated terminal window to stream logs live."""
     try:
@@ -43,10 +33,9 @@ def _spawn_development_log_window(log_path: Path) -> subprocess.Popen | None:
             log_path.touch()
 
         if sys.platform == "win32":
-            # Launch separate PowerShell window titled 'OS Agent - Live Diagnostics' streaming only NEW logs
             ps_cmd = (
-                f"$host.ui.RawUI.WindowTitle='OS Agent - Live Diagnostics'; "
-                f"Write-Host '=== OS Agent Live Diagnostics (Streaming New Logs) ===' -ForegroundColor Cyan; "
+                f"$host.ui.RawUI.WindowTitle='SysPilot - Live Diagnostics'; "
+                f"Write-Host '=== SysPilot Live Diagnostics (Streaming New Logs) ===' -ForegroundColor Cyan; "
                 f"Get-Content -Path '{log_path.resolve()}' -Wait -Tail 0"
             )
             return subprocess.Popen(
@@ -65,7 +54,6 @@ def _spawn_development_log_window(log_path: Path) -> subprocess.Popen | None:
         logger.warning("Could not spawn live log viewer terminal: %s", exc)
         return None
 
-
 def cli_approval_hook(preview: str) -> bool:
     """
     Blocking CLI confirmation. Wired into AgentState["approval_hook"] --
@@ -82,7 +70,6 @@ def cli_approval_hook(preview: str) -> bool:
         prompt = "Approve this plan? [y/N]: "
         answer = input(prompt).strip().lower()
 
-        # Erase the entire approval confirmation block and input prompt from the terminal
         cols = shutil.get_terminal_size((80, 20)).columns
         total_lines = 0
         for line in full_display.split("\n"):
@@ -98,7 +85,6 @@ def cli_approval_hook(preview: str) -> bool:
     finally:
         LoadingSpinner.resume_active("Executing...")
 
-
 def format_session_context(history: list[dict[str, str]], max_turns: int = 4) -> str | None:
     """Formats recent conversation turns into a structured context string for the Planner."""
     if not history:
@@ -109,7 +95,6 @@ def format_session_context(history: list[dict[str, str]], max_turns: int = 4) ->
         lines.append(f"- User asked: {turn['query']}")
         lines.append(f"  Agent response: {turn['response']}")
     return "\n".join(lines)
-
 
 async def run_query(graph, query: str, context: str | None = None) -> str:
     async with LoadingSpinner():
@@ -125,11 +110,7 @@ async def run_query(graph, query: str, context: str | None = None) -> str:
     print()
     print(msg)
 
-    # if result.get("escalated_step_ids"):
-    #     print(f"(steps needing manual review: {result['escalated_step_ids']})")
-
     return msg
-
 
 BANNER = r"""
  -----------------------------------------------------------------
@@ -142,9 +123,7 @@ BANNER = r"""
                     An OS Assistant
  -----------------------------------------------------------------"""
 
-
 async def main() -> None:
-    # In development mode, auto-spawn the second diagnostic terminal window
     if ENVIRONMENT in ("development", "dev"):
         log_dir = os.getenv("LOG_DIR", "logs")
         log_path = Path(log_dir) / "app.log"
@@ -154,11 +133,9 @@ async def main() -> None:
     print(f" Workspace : {WORKSPACE_ROOT}")
     print(" Commands  : Type a request, or 'exit' to quit.\n")
 
-    # Connect to Cloudflare and pre-warm the connection BEFORE opening input
     async with LoadingSpinner("Establishing connection..."):
         try:
             await _planner.warmup()
-            # Ensure few-shot vector store is seeded if empty, reusing the existing instance
             if _planner._prompt_updater:
                 vs = _planner._prompt_updater.vector_store
                 emb = _planner._prompt_updater.embeddings
@@ -194,11 +171,9 @@ async def main() -> None:
 
             print()
     finally:
-        # Clean up the Planner's and Summarizer's pooled HTTP connections on shutdown.
         await _planner.aclose()
         await _summarizer.aclose()
         print("Goodbye.")
-
 
 if __name__ == "__main__":
     try:

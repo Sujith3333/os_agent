@@ -1,18 +1,3 @@
-"""
-Risk Classifier -- deterministic, code-level. NOT an LLM.
-
-Runs in two passes, both pure Python:
-  1. Structural validation (tool_registry.validate_plan_dependencies) --
-     Situation 1: catches a step like kill_process_by_pid using a literal,
-     invented PID instead of one grounded in a prior lookup step.
-  2. Per-step risk tiering + denylist checks against literal path args.
-
-Grounded (reference) values like "$step_1.output.pid" cannot be checked
-against real system state here, because the source step hasn't executed
-yet -- that's what confirm/resolvers.py does, right before a human is
-asked to approve (Situation 2).
-"""
-
 from __future__ import annotations
 
 import logging
@@ -27,10 +12,7 @@ logger = logging.getLogger("risk.classifier")
 
 RISK_ORDER = ["low", "medium", "high", "refuse"]
 
-# Base risk tier per tool, independent of args. This is the starting point;
-# individual checks below can only escalate a step's tier, never lower it.
 TOOL_RISK_TIERS: dict[str, str] = {
-    # File Manager
     "list_files": "low",
     "create_folder": "low",
     "create_file": "low",
@@ -51,24 +33,19 @@ TOOL_RISK_TIERS: dict[str, str] = {
     "organize_files_by_type": "medium",
     "find_duplicates": "low",
     "delete_file": "high",
-    # Process Manager
     "list_running_processes": "low",
     "find_processes_by_name": "low",
     "get_process_details": "low",
     "launch_application": "medium",
     "kill_process_by_pid": "high",
-    # System Monitor
     "get_cpu_usage": "low",
     "get_ram_usage": "low",
     "get_disk_usage": "low",
     "get_top_resource_processes": "low",
     "get_system_health_summary": "low",
-    # Utility
     "calculate": "low",
 }
 
-# Which args on which tools are literal filesystem paths, worth running
-# through path_guard when they're not a $step_N reference.
 PATH_ARGS: dict[str, list[str]] = {
     "list_files": ["path"],
     "create_folder": ["path", "name"],
@@ -91,7 +68,6 @@ PATH_ARGS: dict[str, list[str]] = {
     "delete_file": ["file_name"],
 }
 
-
 class RiskResult:
     def __init__(self, tier: str, reasons: list[str]) -> None:
         self.tier = tier
@@ -100,10 +76,8 @@ class RiskResult:
     def __repr__(self) -> str:
         return f"RiskResult(tier={self.tier!r}, reasons={self.reasons!r})"
 
-
 def _escalate(current: str, candidate: str) -> str:
     return candidate if RISK_ORDER.index(candidate) > RISK_ORDER.index(current) else current
-
 
 def classify(plan: Plan, workspace_root: str) -> RiskResult:
     """
@@ -115,15 +89,13 @@ def classify(plan: Plan, workspace_root: str) -> RiskResult:
     reasons: list[str] = []
     tier = "low"
 
-    # Pass 1: structural dependency validation (Situation 1).
     violations = validate_plan_dependencies(plan)
     if violations:
         logger.warning("Plan rejected by structural dependency validation: %s", violations)
         return RiskResult(tier="refuse", reasons=violations)
 
-    # Pass 2: per-step tiering + literal path checks.
     for step in plan.steps:
-        base = TOOL_RISK_TIERS.get(step.tool.value, "high")  # unknown tool -> fail safe
+        base = TOOL_RISK_TIERS.get(step.tool.value, "high")
         tier = _escalate(tier, base)
 
         for arg_name in PATH_ARGS.get(step.tool.value, []):
@@ -134,7 +106,7 @@ def classify(plan: Plan, workspace_root: str) -> RiskResult:
             target_values = value if isinstance(value, list) else [value]
             for val in target_values:
                 if not isinstance(val, str) or is_reference(val):
-                    continue  # grounded references are checked later, in confirm/
+                    continue
 
                 try:
                     resolve_workspace_path(workspace_root, val)

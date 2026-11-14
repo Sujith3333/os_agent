@@ -1,12 +1,3 @@
-"""
-Dynamic Prompt Updater.
-
-Retrieves relevant few-shot examples from the Qdrant vector store and
-injects them into the Planner system prompt. Seamlessly falls back to
-the default static system prompt if no relevant matches exist (score < threshold)
-or if the embedding/vector search encounters any transient issue.
-"""
-
 from __future__ import annotations
 
 import json
@@ -18,7 +9,6 @@ from .embeddings import CloudflareEmbeddings
 from .vector_store import VectorStore
 
 logger = logging.getLogger("memory.prompt_updater")
-
 
 class FewShotPromptUpdater:
     """
@@ -67,8 +57,6 @@ class FewShotPromptUpdater:
                 )
                 return SYSTEM_PROMPT
 
-            # Option A: Cumulative Step Budget
-            # Iterate through top_k (3) matches and add as many as fit under step_threshold (10).
             selected_matches: list[dict[str, Any]] = []
             total_steps = 0
 
@@ -77,7 +65,6 @@ class FewShotPromptUpdater:
                 if steps is None:
                     steps = len(m.get("plan", {}).get("steps", []))
 
-                # If the first match alone exceeds threshold, include only that 1 example
                 if not selected_matches and steps > self.step_threshold:
                     selected_matches.append(m)
                     total_steps += steps
@@ -88,7 +75,6 @@ class FewShotPromptUpdater:
                     )
                     break
 
-                # If adding this match would exceed the step budget, stop adding more
                 if total_steps + steps > self.step_threshold:
                     logger.info(
                         "Adding match with %d steps would exceed step budget (%d + %d > %d); stopping at %d example(s).",
@@ -141,4 +127,3 @@ class FewShotPromptUpdater:
             await self.embeddings.close()
         if hasattr(self.vector_store, "close"):
             self.vector_store.close()
-

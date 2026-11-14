@@ -1,12 +1,3 @@
-"""
-Renders the diff/preview a human sees before approving a plan.
-
-Grounded steps show the ACTUAL resolved value (e.g. real process name),
-never the raw reference string or a placeholder -- this is what lets the
-human catch "that's not the process I meant" instead of blindly approving
-a bare PID (Situation 2).
-"""
-
 from __future__ import annotations
 
 import logging
@@ -17,7 +8,6 @@ from src.risk.denylist import is_protected_process_name
 from .resolvers import GroundingResult
 
 logger = logging.getLogger("confirm.diff_preview")
-
 
 def render_preview(plan: Plan, groundings: dict[int, dict[str, GroundingResult]]) -> str:
     lines = [f"Your Query: {plan.query}", ""]
@@ -60,7 +50,6 @@ def render_preview(plan: Plan, groundings: dict[int, dict[str, GroundingResult]]
 
     return "\n".join(lines)
 
-
 def has_blocking_grounding_issue(groundings: dict[int, dict[str, GroundingResult]]) -> str | None:
     """
     Returns a reason string if any grounded arg is unresolved (no match),
@@ -82,8 +71,6 @@ def has_blocking_grounding_issue(groundings: dict[int, dict[str, GroundingResult
                     f"request rather than picking one automatically"
                 )
 
-            # Exactly one match -- check it isn't a protected target before
-            # letting it anywhere near a human-approve prompt.
             match = g.matches[0]
             proc_name = match.get("name")
             if proc_name and is_protected_process_name(proc_name):

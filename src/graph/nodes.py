@@ -1,17 +1,10 @@
-"""
-Node functions for the OS agent graph.
-
-All eight nodes are fully implemented and wired to the real deterministic
-logic in src/risk, src/confirm, src/executor, src/verifier, and src/audit.
-"""
-
 from __future__ import annotations
 
 import logging
 import os
+from typing import Any
 from dotenv import load_dotenv
 
-# Load environment variables from .env
 load_dotenv()
 
 from src.audit import AuditEntry, append_entry
@@ -27,16 +20,11 @@ from .state import AgentState
 
 logger = logging.getLogger("graph.nodes")
 
-# Single shared FewShotPromptUpdater, Planner, and Summarizer instances (holding pooled clients).
 _prompt_updater = FewShotPromptUpdater()
 _planner = Planner(prompt_updater=_prompt_updater)
 _summarizer = Summarizer()
 
-# Root directory the agent is allowed to touch. All Planner-emitted paths
-# are workspace-relative and get resolved against this before any risk
-# check or execution -- see risk/path_guard.py.
 WORKSPACE_ROOT = os.getenv("AGENT_WORKSPACE_ROOT", os.path.join(os.getcwd(), "workspace"))
-
 
 async def planner_node(state: AgentState) -> dict:
     """
@@ -46,9 +34,27 @@ async def planner_node(state: AgentState) -> dict:
       - clarification_needed: ambiguous tool request -> same, final_message set.
       - steps: real plan -> final_message left unset, continues into the
         safety pipeline; audit_node will call the Summarizer once results exist.
+
+    Supports Dynamic Replanning: if state contains `replan_context`, failure feedback
+    from previous execution attempts is injected to formulate an adapted recovery plan.
     """
+    context = state.get("context")
+    replan_context = state.get("replan_context")
+    replan_count = state.get("replan_count", 0) or 0
+
+    if replan_context:
+        replan_count += 1
+        feedback_header = (
+            f"[DYNAMIC REPLANNING PASS {replan_count} - PREVIOUS ATTEMPT FAILED]:\n"
+            f"{replan_context}\n"
+            f"Please formulate an alternative recovery plan to resolve the user request "
+            f"without repeating the exact same failed step."
+        )
+        context = f"{context}\n\n{feedback_header}" if context else feedback_header
+        logger.info("Planner invoked for dynamic replanning pass %d with failure context", replan_count)
+
     try:
-        plan = await _planner.plan(query=state["query"], context=state.get("context"))
+        plan = await _planner.plan(query=state["query"], context=context)
     except PlannerError as exc:
         logger.error("Planner failed: %s", exc)
         return {
@@ -57,45 +63,24 @@ async def planner_node(state: AgentState) -> dict:
             "final_message": f"I couldn't build a safe plan for that request: {exc}",
         }
 
+    out: dict[str, Any] = {
+        "plan": plan,
+        "replan_count": replan_count,
+        "replan_context": None,
+    }
+    if replan_context:
+        out["results"] = []
+
     if plan.direct_answer:
-        return {"plan": plan, "final_message": plan.direct_answer}
+        out["final_message"] = plan.direct_answer
+        return out
     if plan.clarification_needed:
-        return {
-            "plan": plan,
-            "clarification_needed": plan.clarification_needed,
-            "final_message": plan.clarification_needed,
-        }
+        out["clarification_needed"] = plan.clarification_needed
+        out["final_message"] = plan.clarification_needed
+        return out
 
-    return {"plan": plan, "clarification_needed": None}
-
-#   If the user asks: "List files in my Downloads folder"
-
-#     {
-#       "query": "List files in my Downloads folder",
-#       "steps": [
-#         {
-#           "step_id": 1,
-#           "tool": "list_files",
-#           "args": {
-#             "folder": "Downloads"
-#           },
-#           "reason": "Read the contents of the user's Downloads directory.",
-#           "risk_hint": "low"
-#         }
-#       ],
-#       "clarification_needed": null
-#     }
-
-#   #### Example B (Clarification Needed):
-
-#   If the user's request is ambiguous: "Clean up my files"
-
-#     {
-#       "query": "Clean up my files",
-#       "steps": [],
-#       "clarification_needed": "Which directory would you like me to organize, and what criteria (e.g. file extensions) should I use to organize them?"
-#     }
-
+    out["clarification_needed"] = None
+    return out
 
 def risk_classifier_node(state: AgentState) -> dict:
     """
@@ -115,7 +100,6 @@ def risk_classifier_node(state: AgentState) -> dict:
     result = classify(plan, workspace_root=WORKSPACE_ROOT)
     return {"risk_tier": result.tier, "risk_reason": "; ".join(result.reasons)}
 
-
 def router_node(state: AgentState) -> dict:
     """
     Router (routing only, no reasoning). Maps risk_tier -> route.
@@ -133,7 +117,6 @@ def router_node(state: AgentState) -> dict:
     logger.info("Routing decision: risk_tier='%s' -> route='%s'", risk_tier, route)
     return {"route": route}
 
-
 def auto_execute_node(state: AgentState) -> dict:
     """
     Auto-Execute: low-risk, reversible, read-only-ish steps skip human
@@ -144,7 +127,6 @@ def auto_execute_node(state: AgentState) -> dict:
     """
     logger.info("Auto-executing low-risk plan: %s", state.get("query"))
     return {}
-
 
 def human_confirm_node(state: AgentState) -> dict:
     """
@@ -157,8 +139,6 @@ def human_confirm_node(state: AgentState) -> dict:
     if plan is None:
         return {"human_approved": False}
 
-    # TODO: replace with a real UI/CLI callback, e.g. passed in via config
-    # or dependency-injected into build_graph(). Defaults to fail-closed.
     approval_hook = state.get("approval_hook") or (lambda preview: False)
 
     outcome = confirm_plan(plan, workspace_root=WORKSPACE_ROOT, approval_hook=approval_hook)
@@ -170,7 +150,6 @@ def human_confirm_node(state: AgentState) -> dict:
         "final_message": outcome.preview if not outcome.approved else None,
     }
 
-
 def refuse_node(state: AgentState) -> dict:
     """Refuse: fail-closed, never touches the executor."""
     reason = state.get("risk_reason", "request blocked by policy")
@@ -178,7 +157,6 @@ def refuse_node(state: AgentState) -> dict:
     return {
         "results": [],
     }
-
 
 def executor_node(state: AgentState) -> dict:
     """
@@ -203,7 +181,6 @@ def executor_node(state: AgentState) -> dict:
         results = run_plan(plan, workspace_root)
         return {"results": results}
 
-    # Retry pass: only re-run steps the verifier flagged, in place.
     results_by_id = {r["step_id"]: r for r in existing_results}
     retry_ids = {
         r["step_id"] for r in existing_results
@@ -231,13 +208,12 @@ def executor_node(state: AgentState) -> dict:
     ordered = [results_by_id[s.step_id] for s in plan.steps]
     return {"results": ordered}
 
-
 def verifier_node(state: AgentState) -> dict:
     """
     Verifier (deterministic, code-level). NOT an LLM. Re-checks real
-    system state after execution, then decides retry vs escalate.
+    system state after execution, then decides retry vs escalate vs replan.
     Escalated step IDs are recorded for the audit log; the actual retry
-    loop is a graph-level conditional edge (see graph.py:route_after_verifier).
+    and replanning loops are graph-level conditional edges.
     """
     workspace_root = state.get("workspace_root") or WORKSPACE_ROOT
     results = verify_results(state.get("results", []), workspace_root)
@@ -246,8 +222,27 @@ def verifier_node(state: AgentState) -> dict:
     if escalated:
         logger.warning("Steps escalated after exhausting retries: %s", escalated)
 
-    return {"results": results, "escalated_step_ids": escalated}
+    replan_context = None
+    replan_count = state.get("replan_count", 0) or 0
+    if escalated and replan_count < 1:
+        failed_descriptions = [
+            f"Step {r['step_id']} ({r['tool']}): error={r.get('error') or 'unverified result'}, resolved_args={r.get('resolved_args')}"
+            for r in results if r["step_id"] in escalated
+        ]
+        succeeded_descriptions = [
+            f"Step {r['step_id']} ({r['tool']}): success"
+            for r in results if r["status"] == "success" and r.get("verified")
+        ]
+        replan_context = (
+            f"Previous execution encountered failures on: {'; '.join(failed_descriptions)}.\n"
+            f"Completed steps so far: {'; '.join(succeeded_descriptions) if succeeded_descriptions else 'None'}."
+        )
 
+    return {
+        "results": results,
+        "escalated_step_ids": escalated,
+        "replan_context": replan_context,
+    }
 
 async def audit_node(state: AgentState) -> dict:
     """
@@ -278,12 +273,10 @@ async def audit_node(state: AgentState) -> dict:
     append_entry(entry)
 
     if state.get("route") == "refuse":
-        # Pass refusal reason to summarizer to produce a friendly user-facing explanation
         final_message = await _summarizer.summarize_refusal(
             state.get("query", ""), state.get("risk_reason", "request blocked by policy")
         )
     elif state.get("final_message") and not results:
-        # direct_answer / clarification_needed -- already final.
         final_message = state["final_message"]
     elif not results:
         final_message = "No actions were performed."

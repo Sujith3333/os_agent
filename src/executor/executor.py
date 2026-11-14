@@ -1,28 +1,3 @@
-"""
-Tool Executor (plain Python, local tools only).
-
-Uses the LangChain-style tools in src/executor/tools (@tool decorated,
-response_format="content_and_artifact") via TOOL_MAP. Three things worth
-calling out:
-
-1. References are resolved from THIS RUN's actual step outputs, not from
-   the grounding snapshot taken during Human Confirm. Confirm-time
-   grounding exists to show the human real data; it can go stale between
-   approval and execution (a process could exit, a file could be moved).
-   Re-resolving here from fresh execution closes that gap.
-
-2. `_pre_execution_guard` re-checks the denylist / protected-process list
-   immediately before a high-risk call, even though Risk Classifier and
-   Human Confirm already checked earlier. Defense in depth: nothing here
-   trusts an earlier check to still hold by the time execution reaches it.
-
-3. Tools are invoked with the full LangChain ToolCall dict shape (not a
-   plain args dict), because invoking with a plain dict only returns
-   `content` (the human-readable string) -- the `artifact` (structured
-   data this Executor and the Verifier/reference-resolution system
-   actually need) is only returned when invoked as a ToolCall.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -40,7 +15,6 @@ from src.risk.classifier import TOOL_RISK_TIERS
 from .tools import TOOL_MAP
 
 logger = logging.getLogger("executor")
-
 
 def _invoke_tool(tool_name: str, resolved_args: dict, step_id: int) -> tuple[str, dict]:
     """
@@ -69,14 +43,11 @@ def _invoke_tool(tool_name: str, resolved_args: dict, step_id: int) -> tuple[str
 
     return content, artifact
 
-
 class ReferenceResolutionError(Exception):
     """A $step_N reference couldn't be resolved (missing, empty, or ambiguous)."""
 
-
 class GuardViolationError(Exception):
     """Last-mile safety check failed immediately before execution."""
-
 
 def _extract_field(output: dict, field: str) -> object:
     """
@@ -113,7 +84,6 @@ def _extract_field(output: dict, field: str) -> object:
 
     raise ReferenceResolutionError(f"field '{field}' not found in referenced step's output")
 
-
 def _resolve_single_value(val: Any, executed_outputs: dict[int, dict], key_context: str) -> Any:
     if is_reference(val):
         parsed = parse_reference(val)  # type: ignore[arg-type]
@@ -134,7 +104,6 @@ def _resolve_single_value(val: Any, executed_outputs: dict[int, dict], key_conte
 
     return val
 
-
 def resolve_step_args(step: PlanStep, executed_outputs: dict[int, dict]) -> dict:
     """Substitutes $step_N.output.field references with real values from
     steps that have already executed in THIS run (handles scalars, lists, and dicts)."""
@@ -144,15 +113,10 @@ def resolve_step_args(step: PlanStep, executed_outputs: dict[int, dict]) -> dict
 
     return resolved
 
-
 def _pre_execution_guard(tool_name: str, resolved_args: dict, workspace_root: str) -> None:
     """Last-mile check, run immediately before dispatch for anything
     touching a path or a process, regardless of what already passed
     Risk Classifier / Human Confirm."""
-    # Different tools name their path arg differently (path/src/dst/
-    # file_name) -- check every arg key known to carry a workspace path,
-    # rather than hardcoding "path" and silently missing tools like
-    # delete_file (arg name "file_name").
     PATH_ARG_KEYS = ("path", "src", "dst", "file_name", "paths")
     for key in PATH_ARG_KEYS:
         if key not in resolved_args:
@@ -161,7 +125,7 @@ def _pre_execution_guard(tool_name: str, resolved_args: dict, workspace_root: st
         vals = raw_val if isinstance(raw_val, list) else [raw_val]
         for v in vals:
             value = str(v)
-            try:  # path check on resolved path
+            try:
                 resolve_workspace_path(workspace_root, value)
             except PathTraversalError as exc:
                 raise GuardViolationError(str(exc)) from exc
@@ -174,7 +138,6 @@ def _pre_execution_guard(tool_name: str, resolved_args: dict, workspace_root: st
                 raise GuardViolationError(
                     f"pid {pid} is process '{name}', which is protected"
                 )
-
 
 def execute_step(step: PlanStep, executed_outputs: dict[int, dict], workspace_root: str) -> dict:
     """
@@ -213,7 +176,6 @@ def execute_step(step: PlanStep, executed_outputs: dict[int, dict], workspace_ro
 
     return result.model_dump()
 
-
 def _find_referenced_steps(val: Any) -> set[int]:
     """Recursively finds all step IDs referenced in an argument value or structure."""
     referenced: set[int] = set()
@@ -228,7 +190,6 @@ def _find_referenced_steps(val: Any) -> set[int]:
         for v in val.values():
             referenced.update(_find_referenced_steps(v))
     return referenced
-
 
 def run_plan(plan: Plan, workspace_root: str) -> list[dict]:
     """
@@ -269,7 +230,6 @@ def run_plan(plan: Plan, workspace_root: str) -> list[dict]:
             results.append(skipped_result.model_dump())
             continue
 
-        # Check if this step depends on any step that previously failed
         referenced_steps = _find_referenced_steps(step.args)
         failed_deps = referenced_steps.intersection(failed_step_ids)
         if failed_deps:

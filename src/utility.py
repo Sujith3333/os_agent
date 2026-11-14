@@ -1,13 +1,8 @@
-"""
-Utility classes and helper functions for CLI interaction and terminal formatting.
-"""
-
 from __future__ import annotations
 
 import asyncio
 import itertools
 import sys
-
 
 class LoadingSpinner:
     """Non-blocking animated terminal loading spinner."""

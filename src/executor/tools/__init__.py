@@ -5,7 +5,6 @@ from .utility_tools import UTILITY_TOOLS
 
 ALL_TOOLS = FILE_TOOLS + PROCESS_MANAGER_TOOLS + SYSTEM_MONITOR_TOOLS + UTILITY_TOOLS
 
-# Create a mapping of tool name (string) to the LangChain BaseTool object
 TOOL_MAP = {tool.name: tool for tool in ALL_TOOLS}
 
 __all__ = [

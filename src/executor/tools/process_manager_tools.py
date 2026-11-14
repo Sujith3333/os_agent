@@ -1,7 +1,3 @@
-"""
-Process Manager tools -- LangChain @tool functions.
-"""
-
 from __future__ import annotations
 
 from collections import Counter
@@ -14,7 +10,6 @@ _ALLOWED_LAUNCH_COMMANDS: dict[str, list[str]] = {
     "notepad": ["notepad.exe"],
     "calc": ["calc.exe"],
 }
-
 
 @tool(response_format="content_and_artifact")
 def list_running_processes() -> tuple[str, dict]:
@@ -45,7 +40,6 @@ def list_running_processes() -> tuple[str, dict]:
     except Exception as exc:
         return f"Error listing processes: {exc}", {"success": False, "error": str(exc)}
 
-
 @tool(response_format="content_and_artifact")
 def find_processes_by_name(name: str) -> tuple[str, dict]:
     """Filters and finds active processes by name."""
@@ -66,7 +60,6 @@ def find_processes_by_name(name: str) -> tuple[str, dict]:
     except Exception as exc:
         return f"Error finding processes: {exc}", {"success": False, "error": str(exc)}
 
-
 @tool(response_format="content_and_artifact")
 def launch_application(command: str) -> tuple[str, dict]:
     """Launches a background process/executable using system command lines."""
@@ -78,7 +71,6 @@ def launch_application(command: str) -> tuple[str, dict]:
         return f"Launched '{command}' (pid={proc.pid}).", {"success": True, "launched": key, "pid": proc.pid}
     except Exception as exc:
         return f"Error launching application: {exc}", {"success": False, "error": str(exc)}
-
 
 @tool(response_format="content_and_artifact")
 def kill_process_by_pid(pid: int) -> tuple[str, dict]:
@@ -99,7 +91,6 @@ def kill_process_by_pid(pid: int) -> tuple[str, dict]:
         return f"Process {pid} ('{name}') terminated.", {"success": True, "killed_pid": pid, "name": name}
     except Exception as exc:
         return f"Error killing process: {exc}", {"success": False, "error": str(exc)}
-
 
 @tool(response_format="content_and_artifact")
 def get_process_details(pid: int | list[int], name: str = "") -> tuple[str, dict]:
@@ -183,7 +174,6 @@ def get_process_details(pid: int | list[int], name: str = "") -> tuple[str, dict
         }
     except Exception as exc:
         return f"Error retrieving process details: {exc}", {"success": False, "error": str(exc)}
-
 
 PROCESS_MANAGER_TOOLS = [
     list_running_processes,

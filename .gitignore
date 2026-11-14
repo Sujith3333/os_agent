@@ -8,6 +8,7 @@ __pycache__/
 
 # Virtual environment
 venv/
+.venv/
 
 # Log output directory
 logs/
@@ -17,4 +18,10 @@ tests/
 
 # Workspace
 agent_workspace/
-data/vector_store/
+data/
+eval/eval_dataset/
+
+# Evaluation outputs and run reports
+eval/eval_results.json
+eval/reports/
+

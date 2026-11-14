@@ -1,18 +1,3 @@
-"""
-Grounding-dependency registry.
-
-Answers your Situation 1 question: "how do I know kill_process_by_pid needs
-find_processes_by_name first?" -- not by inferring it, but by declaring it
-here as a structural rule, then validating every plan against it in code
-(see risk/classifier.py) BEFORE the plan is ever risk-classified or shown
-to a human.
-
-Convention: a "grounded" argument must be a reference string of the form
-    "$step_<N>.output.<field>"
-pointing at a prior step's tool output, rather than a literal value the
-Planner invented on its own.
-"""
-
 from __future__ import annotations
 
 import re
@@ -21,11 +6,6 @@ from .schema import Plan
 
 REF_PATTERN = re.compile(r"^\$step_(\d+)\.output\.(\w+)$")
 
-
-# tool_name -> {
-#   "grounded_args": args that must be a $step_N.output.field reference,
-#   "acceptable_sources": tool names allowed to produce that reference,
-# }
 GROUNDING_REQUIREMENTS: dict[str, dict[str, list[str]]] = {
     "kill_process_by_pid": {
         "grounded_args": ["pid"],
@@ -36,7 +16,7 @@ GROUNDING_REQUIREMENTS: dict[str, dict[str, list[str]]] = {
         "acceptable_sources": ["search_files", "list_files", "find_duplicates"],
     },
     "rename_item": {
-        "grounded_args": [],  # path is user-specified directly; not grounded
+        "grounded_args": [],
         "acceptable_sources": [],
     },
     "get_process_details": {
@@ -45,10 +25,8 @@ GROUNDING_REQUIREMENTS: dict[str, dict[str, list[str]]] = {
     },
 }
 
-
 def is_reference(value: object) -> bool:
     return isinstance(value, str) and bool(REF_PATTERN.match(value))
-
 
 def parse_reference(value: str) -> tuple[int, str] | None:
     """Returns (source_step_id, field_name) or None if not a valid reference."""
@@ -56,7 +34,6 @@ def parse_reference(value: str) -> tuple[int, str] | None:
     if not m:
         return None
     return int(m.group(1)), m.group(2)
-
 
 def validate_plan_dependencies(plan: Plan) -> list[str]:
     """
