@@ -1,10 +1,3 @@
-"""
-Qdrant Vector Store for Few-Shot Planner Examples.
-
-Manages embedded local Qdrant storage, collection lifecycle, and similarity
-search over verified execution plans.
-"""
-
 from __future__ import annotations
 
 import json
@@ -23,8 +16,7 @@ load_dotenv()
 logger = logging.getLogger("memory.vector_store")
 
 DEFAULT_COLLECTION_NAME = "GOLD_PLANS"
-DEFAULT_VECTOR_SIZE = 1024  # Dimension Size for @cf/baai/bge-m3 embeddings
-
+DEFAULT_VECTOR_SIZE = 1024
 
 class VectorStore:
     """
@@ -44,7 +36,6 @@ class VectorStore:
         self.vector_size = vector_size
         self.distance = distance
 
-        # Ensure directory exists if using disk path (not :memory:)
         if self.path != ":memory:":
             os.makedirs(self.path, exist_ok=True)
 
@@ -88,23 +79,6 @@ class VectorStore:
         Stores query, plan, steps_count, and created_at in the payload.
         """
         point_id = str(uuid.uuid5(uuid.NAMESPACE_DNS, query))
-        # Reason for using UUID5
-        # Qdrant strictly requires every point ID to be a valid UUID (it rejects plain text like "kill_chrome"), but if you use random uuid4(), it generates a
-        # new ID every time you re-run your app, creating duplicate copies of the same vector in your database.
-        # Using uuid5(NAMESPACE, text) hashes the text so the exact same query always produces the exact same UUID, ensuring Qdrant safely updates the existing
-        # point instead of creating duplicates.
-        # ──────
-        # ### Example:
-        # import uuid
-        # query = "kill chrome"
-
-        # # uuid4() generates a DIFFERENT random ID every single run (causes duplicates in Qdrant)
-        # print(uuid.uuid4())  # Run 1: e2f190e8-8b77-44f2-959c-3094191cbbfa
-        # print(uuid.uuid4())  # Run 2: a43257bc-4927-463d-82d4-1a92a5433ce1 -> (Duplicate created!)
-
-        # # uuid5() generates the EXACT SAME ID every single run (prevents duplicates)
-        # print(uuid.uuid5(uuid.NAMESPACE_DNS, query))  # Run 1: 04d5cb7f-a634-5f50-bc41-2c9dddfd87e0
-        # print(uuid.uuid5(uuid.NAMESPACE_DNS, query))  # Run 2: 04d5cb7f-a634-5f50-bc41-2c9dddfd87e0 -> (Overwrites cleanly!)
 
         steps = plan.get("steps", []) if isinstance(plan, dict) else []
         steps_count = len(steps)
@@ -258,4 +232,3 @@ class VectorStore:
         if hasattr(self._client, "close"):
             self._client.close()
             logger.info("Closed Qdrant vector store connection")
-

@@ -1,11 +1,3 @@
-"""
-Cloudflare Workers AI Embeddings Client.
-
-Dedicated async client for generating dense vector embeddings via Cloudflare's
-Workers AI REST API (using '@cf/baai/bge-m3' by default, 1024 dimensions).
-Kept separate from chat completions for clean modular separation of concerns.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -21,10 +13,8 @@ logger = logging.getLogger("memory.embeddings")
 
 RETRIABLE_STATUS_CODES = {429, 500, 502, 503, 504}
 
-
 class EmbeddingError(Exception):
     """Raised when embedding generation fails."""
-
 
 class CloudflareEmbeddings:
     """

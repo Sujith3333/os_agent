@@ -1,12 +1,3 @@
-"""
-Planner node.
-
-Calls GLM-4.7-Flash hosted on Cloudflare Workers AI via LLMClient
-(async httpx, pooled + retried -- see client.py), and returns a validated
-Plan object (see schema.py). This is the ONLY node in the whole graph that
-talks to an LLM.
-"""
-
 from __future__ import annotations
 
 import json
@@ -21,15 +12,12 @@ from .llm_client import LLMClient, LLMError
 from .prompts import SYSTEM_PROMPT, build_user_message
 from .schema import PLAN_JSON_SCHEMA, Plan
 
-# Ensure environment variables are loaded
 load_dotenv()
 
 logger = logging.getLogger("planner")
 
-
 class PlannerError(Exception):
     """Raised when the Planner fails to produce a valid Plan after retries."""
-
 
 class Planner:
     def __init__(
@@ -41,8 +29,6 @@ class Planner:
         prompt_updater: Any | None = None,
         enable_few_shot: bool = True,
     ) -> None:
-        # Owns its own transport client by default; can be injected for
-        # tests or to share one pooled client across multiple planners.
         self._client = client or LLMClient()
         self._owns_client = client is None
         self.model = model or os.getenv("DEFAULT_MODEL", "@cf/zai-org/glm-4.7-flash")
@@ -51,15 +37,21 @@ class Planner:
         self.enable_few_shot = enable_few_shot
         self._prompt_updater = prompt_updater
 
-    async def plan(self, query: str, context: str | None = None) -> Plan:
+    async def plan(
+        self,
+        query: str,
+        context: str | None = None,
+        system_prompt_override: str | None = None,
+    ) -> Plan:
         """
         Turns a user query into a validated Plan. Retries on malformed JSON
         / schema-validation failure up to `max_schema_retries` times before
         raising. Transport-level retries (429/5xx/timeouts) are handled
         separately, inside LLMClient.
         """
-        system_prompt = SYSTEM_PROMPT
-        if self.enable_few_shot and self._prompt_updater is not None:
+        if system_prompt_override:
+            system_prompt = system_prompt_override
+        elif self.enable_few_shot and self._prompt_updater is not None:
             try:
                 system_prompt = await self._prompt_updater.get_planner_system_prompt(query)
             except Exception as exc:  # noqa: BLE001
@@ -68,6 +60,8 @@ class Planner:
                     exc,
                 )
                 system_prompt = SYSTEM_PROMPT
+        else:
+            system_prompt = SYSTEM_PROMPT
 
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": system_prompt},
@@ -91,8 +85,6 @@ class Planner:
             try:
                 response = await self._client.chat_completion(payload)
             except LLMError as exc:
-                # Transport already exhausted its own retries -- not a
-                # schema problem, no point retrying here. Fail loudly.
                 raise PlannerError(f"Planner transport failure: {exc}") from exc
 
             raw = response["choices"][0]["message"].get("content")
@@ -112,7 +104,6 @@ class Planner:
                     "Planner attempt %d/%d failed schema validation: %s",
                     attempt, self.max_schema_retries + 1, exc,
                 )
-                # Feed the error back to the model so it can self-correct.
                 messages.append({"role": "assistant", "content": str(raw)})
                 messages.append(
                     {
@@ -137,8 +128,6 @@ class Planner:
             raise ValueError("empty response from model")
 
         cleaned = raw.strip()
-        # Defensive strip in case the model wraps output in markdown fences
-        # despite json_schema mode (some open-weight models still do this).
         if cleaned.startswith("```"):
             cleaned = cleaned.strip("`")
             if cleaned.lower().startswith("json"):
@@ -148,8 +137,6 @@ class Planner:
         plan = Plan.model_validate(data)
 
         if plan.query != query:
-            # Model sometimes paraphrases the query field -- don't trust it,
-            # always pin the plan to the actual original query.
             plan.query = query
 
         return plan
@@ -170,4 +157,3 @@ class Planner:
             and hasattr(self._prompt_updater.embeddings, "close")
         ):
             await self._prompt_updater.embeddings.close()
-

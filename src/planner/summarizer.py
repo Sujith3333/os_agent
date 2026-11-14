@@ -1,17 +1,3 @@
-"""
-Summarizer -- the "Response" half of Audit Log & Response.
-
-Uses a small, cheap model (llama-3.2-3b-instruct is summarization-tuned per
-Meta's docs) rather than the Planner's GLM-4.7-Flash, since turning already-
-structured execution results into 2-4 sentences of prose is a much easier
-task than planning -- paying planner-tier cost here would be wasteful.
-
-Plain text output, no response_format needed: there's no downstream code
-that parses this beyond displaying it to the user, so JSON-schema
-constraints would add cost with no benefit here (unlike the Planner, where
-the schema is load-bearing for the whole safety pipeline).
-"""
-
 from __future__ import annotations
 
 import logging
@@ -28,7 +14,6 @@ logger = logging.getLogger("summarizer")
 
 DEFAULT_SUMMARIZER_MODEL = "@cf/meta/llama-3.2-3b-instruct"
 SUMMARY_MODEL_ID = os.getenv("SUMMARIZER_MODEL", os.getenv("SUMMARY_MODEL", DEFAULT_SUMMARIZER_MODEL))
-
 
 class Summarizer:
     def __init__(

@@ -1,19 +1,8 @@
-"""
-File Manager tools -- LangChain @tool functions.
-
-Each tool returns (content: str, artifact: dict) via
-response_format="content_and_artifact":
-  - content  -> human-readable result, shown in audit logs / chat
-  - artifact -> structured data, ALWAYS includes {"success": bool, ...}.
-                This is what src/executor/executor.py reads to detect
-                failure and what $step_N.output.field references resolve
-                against -- content alone (prose) can't support that.
-"""
-
 from __future__ import annotations
 
 import difflib
 import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -34,14 +23,31 @@ _ALLOWED_APPS: dict[str, list[str]] = {
 }
 
 _CATEGORY_BY_EXT: dict[str, str] = {
-    ".txt": "Documents", ".md": "Documents", ".doc": "Documents", ".docx": "Documents", ".pdf": "Documents",
+    ".txt": "Documents", ".md": "Documents", ".rst": "Documents", ".adoc": "Documents",
+    ".doc": "Documents", ".docx": "Documents", ".pdf": "Documents",
+
     ".png": "Images", ".jpg": "Images", ".jpeg": "Images", ".gif": "Images", ".svg": "Images",
     ".mp3": "Audio", ".wav": "Audio",
     ".mp4": "Video", ".mov": "Video",
-    ".zip": "Archives", ".tar": "Archives", ".gz": "Archives",
-    ".py": "Code", ".js": "Code", ".json": "Code", ".yaml": "Code", ".yml": "Code",
-}
 
+    ".zip": "Archives", ".tar": "Archives", ".gz": "Archives", ".7z": "Archives",
+
+    ".py": "Code", ".js": "Code", ".ts": "Code", ".tsx": "Code", ".jsx": "Code",
+    ".html": "Code", ".css": "Code", ".scss": "Code", ".sass": "Code", ".less": "Code",
+    ".go": "Code", ".rs": "Code", ".java": "Code", ".kt": "Code", ".kts": "Code",
+    ".c": "Code", ".cpp": "Code", ".h": "Code", ".hpp": "Code", ".cs": "Code",
+    ".rb": "Code", ".php": "Code", ".sh": "Code", ".bash": "Code", ".zsh": "Code",
+    ".ps1": "Code", ".bat": "Code", ".cmd": "Code", ".scala": "Code", ".swift": "Code",
+    ".dart": "Code", ".r": "Code", ".vue": "Code", ".svelte": "Code",
+
+    ".json": "Data", ".jsonl": "Data", ".ndjson": "Data", ".yaml": "Data", ".yml": "Data",
+    ".toml": "Data", ".ini": "Data", ".cfg": "Data", ".conf": "Data", ".env": "Data",
+    ".xml": "Data", ".sql": "Data", ".prisma": "Data", ".csv": "Data", ".tsv": "Data",
+    ".ipynb": "Data", ".tf": "Data", ".tfvars": "Data", ".proto": "Data",
+    ".graphql": "Data", ".gql": "Data",
+
+    ".log": "Logs", ".out": "Logs", ".err": "Logs",
+}
 
 @tool(response_format="content_and_artifact")
 def list_files(path: str = ".") -> tuple[str, dict]:
@@ -67,7 +73,6 @@ def list_files(path: str = ".") -> tuple[str, dict]:
     except Exception as exc:
         return f"Error listing files: {exc}", {"success": False, "error": str(exc)}
 
-
 @tool(response_format="content_and_artifact")
 def create_folder(name: str, path: str = ".") -> tuple[str, dict]:
     """Creates a new folder inside the workspace root (or inside subfolder if path is provided)."""
@@ -81,7 +86,6 @@ def create_folder(name: str, path: str = ".") -> tuple[str, dict]:
         return msg, {"success": True, "path": rel}
     except Exception as exc:
         return f"Error creating folder: {exc}", {"success": False, "error": str(exc)}
-
 
 @tool(response_format="content_and_artifact")
 def create_file(name: str, path: str = ".", content: str = "") -> tuple[str, dict]:
@@ -97,7 +101,6 @@ def create_file(name: str, path: str = ".", content: str = "") -> tuple[str, dic
         return msg, {"success": True, "path": rel}
     except Exception as exc:
         return f"Error creating file: {exc}", {"success": False, "error": str(exc)}
-
 
 @tool(response_format="content_and_artifact")
 def write_file(path: str, content: str = "", append: bool = False, new_line: bool = False) -> tuple[str, dict]:
@@ -117,7 +120,6 @@ def write_file(path: str, content: str = "", append: bool = False, new_line: boo
     except Exception as exc:
         return f"Error writing to file: {exc}", {"success": False, "error": str(exc)}
 
-
 @tool(response_format="content_and_artifact")
 def read_file(path: str) -> tuple[str, dict]:
     """Reads and returns the content of a file inside the workspace."""
@@ -127,7 +129,6 @@ def read_file(path: str) -> tuple[str, dict]:
         return text, {"success": True, "content": text}
     except Exception as exc:
         return f"Error reading file: {exc}", {"success": False, "error": str(exc)}
-
 
 @tool(response_format="content_and_artifact")
 def rename_item(path: str, new_name: str) -> tuple[str, dict]:
@@ -141,7 +142,6 @@ def rename_item(path: str, new_name: str) -> tuple[str, dict]:
     except Exception as exc:
         return f"Error renaming item: {exc}", {"success": False, "error": str(exc)}
 
-
 @tool(response_format="content_and_artifact")
 def move_file(src: str, dst: str) -> tuple[str, dict]:
     """Moves a file from one folder to another."""
@@ -149,14 +149,13 @@ def move_file(src: str, dst: str) -> tuple[str, dict]:
         source = workspace_path(src)
         root = Path(get_workspace_root()).resolve()
         dest = (root / dst).resolve()
-        dest.relative_to(root)  # raises ValueError if dst escapes workspace
+        dest.relative_to(root)
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(source), str(dest))
         rel = str(dest.relative_to(root))
         return f"Moved '{src}' to '{dst}'.", {"success": True, "path": rel}
     except Exception as exc:
         return f"Error moving file: {exc}", {"success": False, "error": str(exc)}
-
 
 @tool(response_format="content_and_artifact")
 def open_application(app_name: str) -> tuple[str, dict]:
@@ -169,7 +168,6 @@ def open_application(app_name: str) -> tuple[str, dict]:
         return f"Launched '{app_name}'.", {"success": True, "launched": app}
     except Exception as exc:
         return f"Error opening application: {exc}", {"success": False, "error": str(exc)}
-
 
 @tool(response_format="content_and_artifact")
 def open_file(path: str) -> tuple[str, dict]:
@@ -185,7 +183,6 @@ def open_file(path: str) -> tuple[str, dict]:
         return f"Opened '{path}'.", {"success": True, "opened": str(p)}
     except Exception as exc:
         return f"Error opening file: {exc}", {"success": False, "error": str(exc)}
-
 
 @tool(response_format="content_and_artifact")
 def search_files(query: str, extension: str = "") -> tuple[str, dict]:
@@ -209,7 +206,6 @@ def search_files(query: str, extension: str = "") -> tuple[str, dict]:
     except Exception as exc:
         return f"Error searching files: {exc}", {"success": False, "error": str(exc)}
 
-
 @tool(response_format="content_and_artifact")
 def get_file_metadata(path: str) -> tuple[str, dict]:
     """Retrieves details like file size, modified time, extension, and category."""
@@ -226,7 +222,6 @@ def get_file_metadata(path: str) -> tuple[str, dict]:
         return f"Metadata for '{path}': {data['size_bytes']} bytes, {data['category']}.", {"success": True, **data}
     except Exception as exc:
         return f"Error getting file metadata: {exc}", {"success": False, "error": str(exc)}
-
 
 @tool(response_format="content_and_artifact")
 def organize_files_by_type(path: str = ".") -> tuple[str, dict]:
@@ -249,7 +244,6 @@ def organize_files_by_type(path: str = ".") -> tuple[str, dict]:
         return msg, {"success": True, "moved": moved}
     except Exception as exc:
         return f"Error organizing files: {exc}", {"success": False, "error": str(exc)}
-
 
 @tool(response_format="content_and_artifact")
 def find_duplicates(path: str = ".") -> tuple[str, dict]:
@@ -278,7 +272,6 @@ def find_duplicates(path: str = ".") -> tuple[str, dict]:
     except Exception as exc:
         return f"Error finding duplicates: {exc}", {"success": False, "error": str(exc)}
 
-
 @tool(response_format="content_and_artifact")
 def copy_file(src: str, dst: str) -> tuple[str, dict]:
     """Copies a file or folder to a new destination within the workspace."""
@@ -302,7 +295,6 @@ def copy_file(src: str, dst: str) -> tuple[str, dict]:
         return f"Copied '{src}' to '{dst}'.", {"success": True, "path": rel}
     except Exception as exc:
         return f"Error copying file: {exc}", {"success": False, "error": str(exc)}
-
 
 @tool(response_format="content_and_artifact")
 def zip_files(paths: list[str], output_zip: str) -> tuple[str, dict]:
@@ -335,7 +327,6 @@ def zip_files(paths: list[str], output_zip: str) -> tuple[str, dict]:
     except Exception as exc:
         return f"Error creating zip archive: {exc}", {"success": False, "error": str(exc)}
 
-
 @tool(response_format="content_and_artifact")
 def unzip_file(zip_path: str, extract_to: str = ".") -> tuple[str, dict]:
     """Extracts a zip archive into a workspace folder with Zip-Slip path traversal protection."""
@@ -352,7 +343,6 @@ def unzip_file(zip_path: str, extract_to: str = ".") -> tuple[str, dict]:
         extracted = []
         with zipfile.ZipFile(source, "r") as zf:
             for member in zf.infolist():
-                # Zip-Slip defense: validate target destination before extracting
                 target_path = (dest_dir / member.filename).resolve()
                 try:
                     target_path.relative_to(dest_dir)
@@ -373,38 +363,72 @@ def unzip_file(zip_path: str, extract_to: str = ".") -> tuple[str, dict]:
     except Exception as exc:
         return f"Error extracting zip file: {exc}", {"success": False, "error": str(exc)}
 
-
 @tool(response_format="content_and_artifact")
 def search_file_content(query: str, path: str = ".", extension: str = "") -> tuple[str, dict]:
-    """Searches for text content (grep) inside files in the workspace."""
+    """Searches for text content (grep) inside text-based files in the workspace using ripgrep."""
     try:
         folder_path = path if path and path != "." else "."
-        start_dir = workspace_path(folder_path)
+        start_dir = Path(workspace_path(folder_path)).resolve()
         root = Path(get_workspace_root()).resolve()
-        q = query.lower()
+
+        rg_bin = shutil.which("rg") or shutil.which("rg.exe")
+        if not rg_bin:
+            candidate = Path(sys.prefix) / "Scripts" / "rg.exe"
+            rg_bin = str(candidate) if candidate.exists() else "rg"
+
+        cmd = [
+            rg_bin,
+            "--json",
+            "--ignore-case",
+            "--hidden",
+            "--no-ignore-vcs",
+            "--glob", "!.git/*",
+            "--follow",
+        ]
+        if extension:
+            glob_pat = f"*{extension}" if extension.startswith(".") else f"*.{extension}"
+            cmd.extend(["--glob", glob_pat])
+
+        cmd.extend(["--", query, str(start_dir)])
+
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="ignore",
+        )
+
         matches = []
+        for line in proc.stdout.splitlines():
+            if not line.strip():
+                continue
+            try:
+                data = json.loads(line)
+            except Exception:
+                continue
 
-        for dirpath, _, files in os.walk(start_dir):
-            for fname in files:
-                if extension and not fname.endswith(extension):
+            if data.get("type") == "match":
+                payload = data.get("data", {})
+                file_text = payload.get("path", {}).get("text", "")
+                if not file_text:
                     continue
-                file_path = Path(dirpath, fname)
+
+                file_path = Path(file_text)
                 try:
-                    text = file_path.read_text(encoding="utf-8", errors="ignore")
-                except Exception:
-                    continue
+                    rel_file = str(file_path.relative_to(root))
+                except ValueError:
+                    rel_file = str(file_path)
 
-                for line_no, line in enumerate(text.splitlines(), 1):
-                    if q in line.lower():
-                        rel_file = str(file_path.relative_to(root))
-                        snippet = line.strip()
-                        if len(snippet) > 120:
-                            snippet = snippet[:117] + "..."
-                        matches.append({
-                            "file": rel_file,
-                            "line": line_no,
-                            "content": snippet,
-                        })
+                line_no = payload.get("line_number", 0)
+                matched_line = payload.get("lines", {}).get("text", "").strip()
+                snippet = matched_line[:117] + "..." if len(matched_line) > 120 else matched_line
+
+                matches.append({
+                    "file": rel_file,
+                    "line": line_no,
+                    "content": snippet,
+                })
 
         if not matches:
             return f"No matches found for '{query}'.", {"success": True, "query": query, "matches": []}
@@ -417,7 +441,6 @@ def search_file_content(query: str, path: str = ".", extension: str = "") -> tup
         return msg, {"success": True, "query": query, "matches": matches}
     except Exception as exc:
         return f"Error searching file content: {exc}", {"success": False, "error": str(exc)}
-
 
 @tool(response_format="content_and_artifact")
 def count_lines_and_words(path: str) -> tuple[str, dict]:
@@ -439,7 +462,6 @@ def count_lines_and_words(path: str) -> tuple[str, dict]:
         return msg, {"success": True, "lines": lines, "words": words, "characters": chars, "path": rel}
     except Exception as exc:
         return f"Error counting lines and words: {exc}", {"success": False, "error": str(exc)}
-
 
 @tool(response_format="content_and_artifact")
 def compare_files(path1: str, path2: str) -> tuple[str, dict]:
@@ -466,7 +488,6 @@ def compare_files(path1: str, path2: str) -> tuple[str, dict]:
     except Exception as exc:
         return f"Error comparing files: {exc}", {"success": False, "error": str(exc)}
 
-
 @tool(response_format="content_and_artifact")
 def delete_file(file_name: str) -> tuple[str, dict]:
     """
@@ -483,7 +504,6 @@ def delete_file(file_name: str) -> tuple[str, dict]:
         return f"File '{file_name}' moved to Trash successfully.", {"success": True, "deleted": str(path)}
     except Exception as exc:
         return f"Error deleting file: {exc}", {"success": False, "error": str(exc)}
-
 
 FILE_TOOLS = [
     list_files,

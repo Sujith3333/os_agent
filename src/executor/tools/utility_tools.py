@@ -1,12 +1,7 @@
-"""
-Utility and calculation tools.
-"""
-
 from __future__ import annotations
 
 from typing import Any
 from langchain_core.tools import tool
-
 
 @tool(response_format="content_and_artifact")
 def calculate(operation: str, values: Any) -> tuple[str, dict]:
@@ -107,6 +102,5 @@ def calculate(operation: str, values: Any) -> tuple[str, dict]:
         return display, {"success": True, "result": result, "operation": op, "unit": unit}
     except Exception as exc:
         return f"Error calculating: {exc}", {"success": False, "error": str(exc)}
-
 
 UTILITY_TOOLS = [calculate]

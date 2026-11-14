@@ -1,12 +1,7 @@
-"""
-System Monitor tools -- LangChain @tool functions. All read-only.
-"""
-
 from __future__ import annotations
 
 import psutil
 from langchain_core.tools import tool
-
 
 @tool(response_format="content_and_artifact")
 def get_cpu_usage() -> tuple[str, dict]:
@@ -20,7 +15,6 @@ def get_cpu_usage() -> tuple[str, dict]:
         return f"CPU usage: {data['cpu_percent']}%.", {"success": True, **data}
     except Exception as exc:
         return f"Error getting CPU usage: {exc}", {"success": False, "error": str(exc)}
-
 
 @tool(response_format="content_and_artifact")
 def get_ram_usage() -> tuple[str, dict]:
@@ -37,7 +31,6 @@ def get_ram_usage() -> tuple[str, dict]:
         return f"RAM usage: {data['percent_used']}% ({data['used_gb']}/{data['total_gb']} GB).", {"success": True, **data}
     except Exception as exc:
         return f"Error getting RAM usage: {exc}", {"success": False, "error": str(exc)}
-
 
 @tool(response_format="content_and_artifact")
 def get_disk_usage() -> tuple[str, dict]:
@@ -69,7 +62,6 @@ def get_disk_usage() -> tuple[str, dict]:
     except Exception as exc:
         return f"Error getting disk usage: {exc}", {"success": False, "error": str(exc)}
 
-
 @tool(response_format="content_and_artifact")
 def get_top_resource_processes(metric: str = "cpu", limit: int = 5) -> tuple[str, dict]:
     """Lists the top active processes consuming the most CPU or Memory resources."""
@@ -93,15 +85,10 @@ def get_top_resource_processes(metric: str = "cpu", limit: int = 5) -> tuple[str
     except Exception as exc:
         return f"Error getting top processes: {exc}", {"success": False, "error": str(exc)}
 
-
 @tool(response_format="content_and_artifact")
 def get_system_health_summary() -> tuple[str, dict]:
     """Provides a combined quick status of CPU, RAM, Disk, and system status."""
     try:
-        # NOTE: tool.invoke(dict) with response_format="content_and_artifact"
-        # returns ONLY content -- the artifact is only returned when invoked
-        # with a full ToolCall. So we call the underlying implementations
-        # directly here rather than through .invoke().
         cpu = {
             "cpu_percent": psutil.cpu_percent(interval=0.3),
             "physical_cores": psutil.cpu_count(logical=False),
@@ -138,7 +125,6 @@ def get_system_health_summary() -> tuple[str, dict]:
         return msg, {"success": True, "cpu": cpu, "ram": ram, "disk": disk, "status": status}
     except Exception as exc:
         return f"Error getting system health summary: {exc}", {"success": False, "error": str(exc)}
-
 
 SYSTEM_MONITOR_TOOLS = [
     get_cpu_usage,

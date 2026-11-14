@@ -1,16 +1,7 @@
-"""
-Structured output schema for the Planner node.
-
-The Planner LLM (GLM-4.7-Flash via Cloudflare Workers AI) is forced to emit
-JSON matching this schema. Nothing downstream (Risk Classifier, Router,
-Executor) ever parses free-form text from the model -- only this schema.
-"""
-
 from enum import Enum
 from typing import Any, Dict, Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator, model_validator
-
 
 class RiskHint(str, Enum):
     """
@@ -24,7 +15,6 @@ class RiskHint(str, Enum):
     HIGH = "high"
     UNKNOWN = "unknown"
 
-
 class ToolName(str, Enum):
     """
     Enumerated, closed set of tools the Planner is allowed to reference.
@@ -35,7 +25,6 @@ class ToolName(str, Enum):
     tools/process_manager_tools.py, tools/system_monitor_tools.py.
     """
 
-    # -- File Manager (tools/file_tools.py) ------------------------------
     LIST_FILES = "list_files"
     CREATE_FOLDER = "create_folder"
     CREATE_FILE = "create_file"
@@ -57,23 +46,19 @@ class ToolName(str, Enum):
     FIND_DUPLICATES = "find_duplicates"
     DELETE_FILE = "delete_file"
 
-    # -- Process Manager (tools/process_manager_tools.py) ----------------
     LIST_RUNNING_PROCESSES = "list_running_processes"
     FIND_PROCESSES_BY_NAME = "find_processes_by_name"
     GET_PROCESS_DETAILS = "get_process_details"
     LAUNCH_APPLICATION = "launch_application"
     KILL_PROCESS_BY_PID = "kill_process_by_pid"
 
-    # -- System Monitor (tools/system_monitor_tools.py) -------------------
     GET_CPU_USAGE = "get_cpu_usage"
     GET_RAM_USAGE = "get_ram_usage"
     GET_DISK_USAGE = "get_disk_usage"
     GET_TOP_RESOURCE_PROCESSES = "get_top_resource_processes"
     GET_SYSTEM_HEALTH_SUMMARY = "get_system_health_summary"
 
-    # -- Utility (tools/utility_tools.py) ----------------------------------
     CALCULATE = "calculate"
-
 
 class PlanStep(BaseModel):
     step_id: int = Field(..., description="1-indexed order of execution")
@@ -96,7 +81,6 @@ class PlanStep(BaseModel):
         if not v or not v.strip():
             raise ValueError("reason must not be empty")
         return v.strip()
-
 
 class Plan(BaseModel):
     query: str = Field(..., description="The original user query this plan answers")
@@ -149,11 +133,6 @@ class Plan(BaseModel):
             )
         return self
 
-
-# JSON Schema handed to Cloudflare's response_format (OpenAI-compatible JSON mode).
-# Kept hand-written (rather than Plan.model_json_schema()) so we control exactly
-# what's sent over the wire and avoid pydantic's $defs/$ref indirection, which
-# some open-weight models handle poorly in strict JSON mode.
 PLAN_JSON_SCHEMA: dict[str, Any] = {
     "name": "plan_response",
     "strict": True,

@@ -17,4 +17,3 @@ __all__ = [
     "DEFAULT_RETENTION_DAYS",
     "DEFAULT_LOG_TO_CONSOLE",
 ]
-
