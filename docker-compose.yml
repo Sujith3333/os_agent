@@ -1,0 +1,24 @@
+version: "3.8"
+
+services:
+  syspilot:
+    build: .
+    container_name: syspilot_agent
+    ports:
+      - "8501:8501"
+    environment:
+      - CLOUDFLARE_ACCOUNT_ID=${CLOUDFLARE_ACCOUNT_ID}
+      - CLOUDFLARE_API_TOKEN=${CLOUDFLARE_API_TOKEN}
+      - DEFAULT_MODEL=${DEFAULT_MODEL:-@cf/zai-org/glm-4.7-flash}
+      - SUMMARIZER_MODEL=${SUMMARIZER_MODEL:-@cf/meta/llama-3.2-3b-instruct}
+      - EMBEDDING_MODEL=${EMBEDDING_MODEL:-@cf/baai/bge-m3}
+      - VECTOR_STORE_PATH=/app/data/vector_store/qdrant
+      - AGENT_WORKSPACE_ROOT=/app/workspace
+      - LANGFUSE_PUBLIC_KEY=${LANGFUSE_PUBLIC_KEY}
+      - LANGFUSE_SECRET_KEY=${LANGFUSE_SECRET_KEY}
+      - LANGFUSE_HOST=${LANGFUSE_HOST:-https://cloud.langfuse.com}
+    volumes:
+      - ./agent_workspace:/app/workspace
+      - ./logs:/app/logs
+      - ./data/vector_store:/app/data/vector_store
+    restart: unless-stopped

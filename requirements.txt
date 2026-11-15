@@ -8,3 +8,5 @@ python-dotenv>=1.0.1
 pytest>=8.0.0
 qdrant-client>=1.9.0
 ripgrepy>=2.2.0
+streamlit>=1.35.0
+langfuse>=2.0.0
