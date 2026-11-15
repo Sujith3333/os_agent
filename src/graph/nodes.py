@@ -38,8 +38,13 @@ async def planner_node(state: AgentState) -> dict:
     Supports Dynamic Replanning: if state contains `replan_context`, failure feedback
     from previous execution attempts is injected to formulate an adapted recovery plan.
     """
-    context = state.get("context")
+    existing_plan = state.get("plan")
     replan_context = state.get("replan_context")
+    if existing_plan is not None and not replan_context:
+        logger.info("Executing approved plan for query: '%s' (bypassing planner LLM)", state.get("query"))
+        return {"plan": existing_plan}
+
+    context = state.get("context")
     replan_count = state.get("replan_count", 0) or 0
 
     if replan_context:

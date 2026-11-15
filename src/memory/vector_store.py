@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import atexit
 import json
 import logging
 import os
@@ -41,6 +42,7 @@ class VectorStore:
 
         self._client = QdrantClient(path=self.path)
         self._ensure_collection()
+        atexit.register(self.close)
 
     def _ensure_collection(self) -> None:
         """Ensures the target collection exists with the required vector configuration."""
@@ -229,6 +231,12 @@ class VectorStore:
 
     def close(self) -> None:
         """Closes the underlying Qdrant client, releasing disk locks."""
-        if hasattr(self._client, "close"):
-            self._client.close()
-            logger.info("Closed Qdrant vector store connection")
+        if hasattr(self, "_client") and self._client is not None:
+            try:
+                if hasattr(self._client, "close"):
+                    self._client.close()
+                    logger.info("Closed Qdrant vector store connection")
+            except Exception as exc:
+                logger.warning("Error closing Qdrant client: %s", exc)
+            finally:
+                self._client = None

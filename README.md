@@ -2,6 +2,9 @@
 
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
 [![LangGraph](https://img.shields.io/badge/orchestration-LangGraph-orange.svg)](https://github.com/langchain-ai/langgraph)
+[![Streamlit](https://img.shields.io/badge/ui-Streamlit-FF4B4B.svg)](https://streamlit.io/)
+[![Docker](https://img.shields.io/badge/docker-ready-blue.svg)](https://www.docker.com/)
+[![Langfuse](https://img.shields.io/badge/observability-Langfuse-black.svg)](https://langfuse.com/)
 [![Qdrant](https://img.shields.io/badge/vector_store-Qdrant-red.svg)](https://qdrant.tech/)
 [![Code Style: Ruff](https://img.shields.io/badge/code%20style-ruff-000000.svg)](https://github.com/astral-sh/ruff)
 [![Package Manager: uv](https://img.shields.io/badge/packaging-uv-purple.svg)](https://github.com/astral-sh/uv)
@@ -118,10 +121,14 @@ graph TD
 ### 3. Zero-Trust Security & Path Sandboxing
 * **`PathGuard` Sandboxing**: Conveys absolute path confinement within the workspace. Blocks directory traversals (`..`), platform drive escapes (`C:\Windows`, `C:\Users`), and sensitive system targets (`/etc/passwd`).
 * **Structural Dependency Validation**: Blocks hallucinated identifiers (e.g. attempting `kill_process_by_pid` with an invented literal PID) and enforces runtime resolution via `$step_<N>.output.<field>` pointer references.
-* **Human-in-the-Loop (HITL)**: Read-only operations (`list_files`, `get_cpu_usage`) execute automatically (`low` risk); destructive actions (`delete_file`, `kill_process_by_pid`) require interactive terminal confirmation (`medium`/`high` risk).
+* **Human-in-the-Loop (HITL)**: Read-only operations (`list_files`, `get_cpu_usage`) execute automatically (`low` risk); destructive actions (`delete_file`, `kill_process_by_pid`) require interactive confirmation (`medium`/`high` risk).
 
 ### 4. Post-Execution Physical Verification
 * Code-level verification checks actual OS state after execution—verifying that created/moved files exist on disk, deleted files are gone, and killed process IDs no longer register in the process table.
+
+### 5. Production Observability with Langfuse
+* Integrated non-blocking telemetry tracing per-node latency, token consumption, and hierarchical execution trees.
+* Supports both local development (standby mode with zero network calls) and cloud/self-hosted Langfuse dashboard instances.
 
 ---
 
@@ -215,6 +222,9 @@ DEFAULT_MODEL="@cf/zai-org/glm-4.7-flash"
 EMBEDDING_MODEL="@cf/baai/bge-m3"
 VECTOR_STORE_PATH="data/vector_store/qdrant"
 WORKSPACE_ROOT="."
+LANGFUSE_PUBLIC_KEY="your_langfuse_public_key_here"
+LANGFUSE_SECRET_KEY="your_langfuse_secret_key_here"
+LANGFUSE_HOST="https://cloud.langfuse.com"
 ```
 
 ### 3. Run the Interactive Agent
@@ -271,6 +281,10 @@ SysPilot V1 is a fully working architectural reference implementation with passi
 
 ```
 os_agent/
+├── app.py                         # Streamlit interactive web control dashboard
+├── Dockerfile                     # Multi-stage Linux container configuration
+├── docker-compose.yml             # Single-command host orchestration setup
+├── .dockerignore                  # Container build exclusions
 ├── data/
 │   ├── gold_dataset.json          # Verified golden reference plans for vector seeding
 │   └── vector_store/qdrant/       # Embedded local Qdrant collection storage
@@ -288,6 +302,8 @@ os_agent/
 │   │   ├── embeddings.py          # Cloudflare BGE-M3 embeddings client
 │   │   ├── prompt_updater.py      # FewShotPromptUpdater with cumulative step budget
 │   │   └── vector_store.py        # Qdrant client, batch indexing, and cosine search
+│   ├── observability/             # Langfuse tracing integration & telemetry
+│   │   └── tracer.py              # Graceful CallbackHandler initialization
 │   ├── planner/                   # LLM client, Pydantic Plan schema, prompts, summarizer
 │   ├── risk/                      # Code-level deterministic risk classifier & PathGuard
 │   ├── verifier/                  # Physical state verifier & retry/replan context builder
