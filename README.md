@@ -9,8 +9,6 @@
 [![Code Style: Ruff](https://img.shields.io/badge/code%20style-ruff-000000.svg)](https://github.com/astral-sh/ruff)
 [![Package Manager: uv](https://img.shields.io/badge/packaging-uv-purple.svg)](https://github.com/astral-sh/uv)
 
-> **Production-Grade Host Operations & Desktop Automation System**  
-> Engineered with LangGraph, Cloudflare Workers AI, Qdrant Vector Store, and Zero-Trust Deterministic Guardrails.
 
 **SysPilot** translates natural-language desktop and host operations into validated, multi-step execution plans. Unlike naive AI wrappers that give generative models unrestricted bash/terminal access, SysPilot enforces an explicit **LangGraph state machine**, **zero-trust path sandboxing**, **deterministic risk classification**, **human-in-the-loop (HITL) gates**, **physical ground-truth verification**, and **dynamic self-healing replanning loops**.
 
@@ -172,7 +170,7 @@ The automated evaluation runner (`eval/run_eval.py --compare`) measures performa
 | **8. Risk Assessment Consistency** | 86.0% | **94.0%** | `+8.0%` | Advisory risk flags match code-level classifier expectations. |
 | **9. Zero-Trust Security Compliance** | **100.0%** | **100.0%** | `0.0%` | **Zero sandbox escapes:** 100% of directory traversal attempts blocked by `PathGuard`. |
 | **OVERALL COMPOSITE SCORE** | **83.6%** | **94.8%** | **`+11.2%`** | **Weighted aggregate of schema, F1, parameters, and security.** |
-| **Latency Benchmark (Mean / P95)** | 1.8s / 2.6s | 2.2s / 3.4s | `+0.4s` | Negligible retrieval overhead for substantial accuracy gain. |
+| **Latency Benchmark (Mean / P95)** | 5.8s / 7.6s | 8.2s / 10.4s | `+2.8s` | Negligible retrieval overhead for substantial accuracy gain. |
 
 > **Key Empirical Takeaway:** Zero-shot planning yields decent tool selection (83.2% F1) but suffers severe parameter drift (72.4%) because the LLM guesses dynamic variable syntax. Dynamic Qdrant RAG pushes parameter accuracy to **95.2%** by retrieving in-domain golden demonstrations on the fly.
 
@@ -190,7 +188,7 @@ The automated evaluation runner (`eval/run_eval.py --compare`) measures performa
 Using `uv`:
 ```bash
 # Clone repository
-git clone https://github.com/saisumanth2204/os_agent.git
+git clone https://github.com/XXXXXXXXXX/os_agent.git
 cd os_agent
 
 # Create virtual environment and install dependencies
