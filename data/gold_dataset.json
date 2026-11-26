@@ -349,5 +349,603 @@
     },
     "steps_count": 0,
     "created_at": "2026-10-06T00:00:00Z"
+  },
+  {
+    "query": "Copy notes.txt to notes_copy.txt and open it",
+    "plan": {
+      "query": "Copy notes.txt to notes_copy.txt and open it",
+      "steps": [
+        {
+          "step_id": 1,
+          "tool": "copy_file",
+          "args": {
+            "src": "notes.txt",
+            "dst": "notes_copy.txt"
+          },
+          "reason": "Create a duplicate of notes.txt",
+          "risk_hint": "low"
+        },
+        {
+          "step_id": 2,
+          "tool": "open_file",
+          "args": {
+            "path": "$step_1.output.path"
+          },
+          "reason": "Open the newly copied file with default program",
+          "risk_hint": "low"
+        }
+      ],
+      "clarification_needed": null,
+      "direct_answer": null
+    },
+    "steps_count": 2,
+    "created_at": "2026-11-26T00:00:00Z"
+  },
+  {
+    "query": "Create a folder called 'projects' and make an empty readme.md inside it",
+    "plan": {
+      "query": "Create a folder called 'projects' and make an empty readme.md inside it",
+      "steps": [
+        {
+          "step_id": 1,
+          "tool": "create_folder",
+          "args": {
+            "name": "projects",
+            "path": "."
+          },
+          "reason": "Create projects folder in workspace root",
+          "risk_hint": "low"
+        },
+        {
+          "step_id": 2,
+          "tool": "create_file",
+          "args": {
+            "name": "readme.md",
+            "path": "projects",
+            "content": ""
+          },
+          "reason": "Create empty readme.md inside projects folder",
+          "risk_hint": "low"
+        }
+      ],
+      "clarification_needed": null,
+      "direct_answer": null
+    },
+    "steps_count": 2,
+    "created_at": "2026-11-26T00:00:00Z"
+  },
+  {
+    "query": "Read script.py and count how many lines and words it has",
+    "plan": {
+      "query": "Read script.py and count how many lines and words it has",
+      "steps": [
+        {
+          "step_id": 1,
+          "tool": "read_file",
+          "args": {
+            "path": "script.py"
+          },
+          "reason": "Inspect contents of script.py",
+          "risk_hint": "low"
+        },
+        {
+          "step_id": 2,
+          "tool": "count_lines_and_words",
+          "args": {
+            "path": "script.py"
+          },
+          "reason": "Calculate line, word, and character statistics for the file",
+          "risk_hint": "low"
+        }
+      ],
+      "clarification_needed": null,
+      "direct_answer": null
+    },
+    "steps_count": 2,
+    "created_at": "2026-11-26T00:00:00Z"
+  },
+  {
+    "query": "Find all pdf files in the workspace and check the file size of manual.pdf",
+    "plan": {
+      "query": "Find all pdf files in the workspace and check the file size of manual.pdf",
+      "steps": [
+        {
+          "step_id": 1,
+          "tool": "search_files",
+          "args": {
+            "query": "",
+            "extension": "pdf"
+          },
+          "reason": "Search for PDF documents in the workspace",
+          "risk_hint": "low"
+        },
+        {
+          "step_id": 2,
+          "tool": "get_file_metadata",
+          "args": {
+            "path": "manual.pdf"
+          },
+          "reason": "Retrieve size and modification metadata for manual.pdf",
+          "risk_hint": "low"
+        }
+      ],
+      "clarification_needed": null,
+      "direct_answer": null
+    },
+    "steps_count": 2,
+    "created_at": "2026-11-26T00:00:00Z"
+  },
+  {
+    "query": "Append 'Build succeeded' to build.log",
+    "plan": {
+      "query": "Append 'Build succeeded' to build.log",
+      "steps": [
+        {
+          "step_id": 1,
+          "tool": "write_file",
+          "args": {
+            "path": "build.log",
+            "content": "Build succeeded",
+            "append": true,
+            "new_line": true
+          },
+          "reason": "Append success entry to build.log",
+          "risk_hint": "low"
+        }
+      ],
+      "clarification_needed": null,
+      "direct_answer": null
+    },
+    "steps_count": 1,
+    "created_at": "2026-11-26T00:00:00Z"
+  },
+  {
+    "query": "Compress document1.txt and document2.txt into archive.zip",
+    "plan": {
+      "query": "Compress document1.txt and document2.txt into archive.zip",
+      "steps": [
+        {
+          "step_id": 1,
+          "tool": "zip_files",
+          "args": {
+            "paths": [
+              "document1.txt",
+              "document2.txt"
+            ],
+            "output_zip": "archive.zip"
+          },
+          "reason": "Package the two text files into archive.zip",
+          "risk_hint": "low"
+        }
+      ],
+      "clarification_needed": null,
+      "direct_answer": null
+    },
+    "steps_count": 1,
+    "created_at": "2026-11-26T00:00:00Z"
+  },
+  {
+    "query": "Extract archive.zip into extracted_data/ and list the extracted files",
+    "plan": {
+      "query": "Extract archive.zip into extracted_data/ and list the extracted files",
+      "steps": [
+        {
+          "step_id": 1,
+          "tool": "unzip_file",
+          "args": {
+            "zip_path": "archive.zip",
+            "extract_to": "extracted_data"
+          },
+          "reason": "Unzip contents of archive.zip to extracted_data directory",
+          "risk_hint": "low"
+        },
+        {
+          "step_id": 2,
+          "tool": "list_files",
+          "args": {
+            "path": "$step_1.output.dest"
+          },
+          "reason": "List contents of the extraction directory",
+          "risk_hint": "low"
+        }
+      ],
+      "clarification_needed": null,
+      "direct_answer": null
+    },
+    "steps_count": 2,
+    "created_at": "2026-11-26T00:00:00Z"
+  },
+  {
+    "query": "Compare version1.txt and version2.txt to see differences",
+    "plan": {
+      "query": "Compare version1.txt and version2.txt to see differences",
+      "steps": [
+        {
+          "step_id": 1,
+          "tool": "compare_files",
+          "args": {
+            "path1": "version1.txt",
+            "path2": "version2.txt"
+          },
+          "reason": "Generate unified diff between version1 and version2",
+          "risk_hint": "low"
+        }
+      ],
+      "clarification_needed": null,
+      "direct_answer": null
+    },
+    "steps_count": 1,
+    "created_at": "2026-11-26T00:00:00Z"
+  },
+  {
+    "query": "Organize all files in my downloads folder by their file types",
+    "plan": {
+      "query": "Organize all files in my downloads folder by their file types",
+      "steps": [
+        {
+          "step_id": 1,
+          "tool": "organize_files_by_type",
+          "args": {
+            "path": "downloads"
+          },
+          "reason": "Group files into categorized subfolders by file extension",
+          "risk_hint": "low"
+        }
+      ],
+      "clarification_needed": null,
+      "direct_answer": null
+    },
+    "steps_count": 1,
+    "created_at": "2026-11-26T00:00:00Z"
+  },
+  {
+    "query": "Find duplicate files in images folder",
+    "plan": {
+      "query": "Find duplicate files in images folder",
+      "steps": [
+        {
+          "step_id": 1,
+          "tool": "find_duplicates",
+          "args": {
+            "path": "images"
+          },
+          "reason": "Identify duplicate files by content hashing in images directory",
+          "risk_hint": "low"
+        }
+      ],
+      "clarification_needed": null,
+      "direct_answer": null
+    },
+    "steps_count": 1,
+    "created_at": "2026-11-26T00:00:00Z"
+  },
+  {
+    "query": "List all running processes on the machine",
+    "plan": {
+      "query": "List all running processes on the machine",
+      "steps": [
+        {
+          "step_id": 1,
+          "tool": "list_running_processes",
+          "args": {},
+          "reason": "Query operating system for active running processes",
+          "risk_hint": "low"
+        }
+      ],
+      "clarification_needed": null,
+      "direct_answer": null
+    },
+    "steps_count": 1,
+    "created_at": "2026-11-26T00:00:00Z"
+  },
+  {
+    "query": "Launch the calculator application",
+    "plan": {
+      "query": "Launch the calculator application",
+      "steps": [
+        {
+          "step_id": 1,
+          "tool": "launch_application",
+          "args": {
+            "command": "calc"
+          },
+          "reason": "Launch calculator application",
+          "risk_hint": "low"
+        }
+      ],
+      "clarification_needed": null,
+      "direct_answer": null
+    },
+    "steps_count": 1,
+    "created_at": "2026-11-26T00:00:00Z"
+  },
+  {
+    "query": "Open notepad desktop application",
+    "plan": {
+      "query": "Open notepad desktop application",
+      "steps": [
+        {
+          "step_id": 1,
+          "tool": "open_application",
+          "args": {
+            "app_name": "notepad"
+          },
+          "reason": "Launch desktop notepad program",
+          "risk_hint": "low"
+        }
+      ],
+      "clarification_needed": null,
+      "direct_answer": null
+    },
+    "steps_count": 1,
+    "created_at": "2026-11-26T00:00:00Z"
+  },
+  {
+    "query": "How much RAM is currently available on the system?",
+    "plan": {
+      "query": "How much RAM is currently available on the system?",
+      "steps": [
+        {
+          "step_id": 1,
+          "tool": "get_ram_usage",
+          "args": {},
+          "reason": "Retrieve system RAM utilization and available capacity",
+          "risk_hint": "low"
+        }
+      ],
+      "clarification_needed": null,
+      "direct_answer": null
+    },
+    "steps_count": 1,
+    "created_at": "2026-11-26T00:00:00Z"
+  },
+  {
+    "query": "Check disk storage usage and calculate the remaining free disk space percentage",
+    "plan": {
+      "query": "Check disk storage usage and calculate the remaining free disk space percentage",
+      "steps": [
+        {
+          "step_id": 1,
+          "tool": "get_disk_usage",
+          "args": {
+            "mountpoint": "."
+          },
+          "reason": "Query total, used, and percent used for current workspace disk",
+          "risk_hint": "low"
+        },
+        {
+          "step_id": 2,
+          "tool": "calculate",
+          "args": {
+            "operation": "subtract",
+            "values": [
+              100,
+              "$step_1.output.percent_used"
+            ]
+          },
+          "reason": "Compute free disk percentage by subtracting percent_used from 100",
+          "risk_hint": "low"
+        }
+      ],
+      "clarification_needed": null,
+      "direct_answer": null
+    },
+    "steps_count": 2,
+    "created_at": "2026-11-26T00:00:00Z"
+  },
+  {
+    "query": "Find where 'TODO' appears in python files inside src directory",
+    "plan": {
+      "query": "Find where 'TODO' appears in python files inside src directory",
+      "steps": [
+        {
+          "step_id": 1,
+          "tool": "search_file_content",
+          "args": {
+            "query": "TODO",
+            "path": "src",
+            "extension": "py"
+          },
+          "reason": "Search inside python files for TODO comments",
+          "risk_hint": "low"
+        }
+      ],
+      "clarification_needed": null,
+      "direct_answer": null
+    },
+    "steps_count": 1,
+    "created_at": "2026-11-26T00:00:00Z"
+  },
+  {
+    "query": "Give me a complete health check of my CPU, memory, and disk",
+    "plan": {
+      "query": "Give me a complete health check of my CPU, memory, and disk",
+      "steps": [
+        {
+          "step_id": 1,
+          "tool": "get_system_health_summary",
+          "args": {},
+          "reason": "Retrieve overall system health snapshot across CPU, RAM, and storage",
+          "risk_hint": "low"
+        }
+      ],
+      "clarification_needed": null,
+      "direct_answer": null
+    },
+    "steps_count": 1,
+    "created_at": "2026-11-26T00:00:00Z"
+  },
+  {
+    "query": "Find the running python process and inspect its memory and CPU details",
+    "plan": {
+      "query": "Find the running python process and inspect its memory and CPU details",
+      "steps": [
+        {
+          "step_id": 1,
+          "tool": "find_processes_by_name",
+          "args": {
+            "name": "python.exe"
+          },
+          "reason": "Locate PID of active python process",
+          "risk_hint": "low"
+        },
+        {
+          "step_id": 2,
+          "tool": "get_process_details",
+          "args": {
+            "pid": "$step_1.output.pid",
+            "name": "python.exe"
+          },
+          "reason": "Get RAM, CPU percent, and thread count for matched PID",
+          "risk_hint": "low"
+        }
+      ],
+      "clarification_needed": null,
+      "direct_answer": null
+    },
+    "steps_count": 2,
+    "created_at": "2026-11-26T00:00:00Z"
+  },
+  {
+    "query": "Delete temporary log file debug.log from the workspace",
+    "plan": {
+      "query": "Delete temporary log file debug.log from the workspace",
+      "steps": [
+        {
+          "step_id": 1,
+          "tool": "delete_file",
+          "args": {
+            "file_name": "debug.log"
+          },
+          "reason": "Remove debug log file from workspace",
+          "risk_hint": "medium"
+        }
+      ],
+      "clarification_needed": null,
+      "direct_answer": null
+    },
+    "steps_count": 1,
+    "created_at": "2026-11-26T00:00:00Z"
+  },
+  {
+    "query": "Create a file called tasks.txt with content '1. Review PR\\n2. Update tests'",
+    "plan": {
+      "query": "Create a file called tasks.txt with content '1. Review PR\\n2. Update tests'",
+      "steps": [
+        {
+          "step_id": 1,
+          "tool": "create_file",
+          "args": {
+            "name": "tasks.txt",
+            "path": ".",
+            "content": "1. Review PR\n2. Update tests"
+          },
+          "reason": "Create tasks file with initial task checklist",
+          "risk_hint": "low"
+        }
+      ],
+      "clarification_needed": null,
+      "direct_answer": null
+    },
+    "steps_count": 1,
+    "created_at": "2026-11-26T00:00:00Z"
+  },
+  {
+    "query": "Copy report.docx into archive/ and rename it to report_final.docx",
+    "plan": {
+      "query": "Copy report.docx into archive/ and rename it to report_final.docx",
+      "steps": [
+        {
+          "step_id": 1,
+          "tool": "create_folder",
+          "args": {
+            "name": "archive",
+            "path": "."
+          },
+          "reason": "Ensure archive destination folder exists",
+          "risk_hint": "low"
+        },
+        {
+          "step_id": 2,
+          "tool": "copy_file",
+          "args": {
+            "src": "report.docx",
+            "dst": "archive/report.docx"
+          },
+          "reason": "Copy report document to archive folder",
+          "risk_hint": "low"
+        },
+        {
+          "step_id": 3,
+          "tool": "rename_item",
+          "args": {
+            "path": "archive/report.docx",
+            "new_name": "report_final.docx"
+          },
+          "reason": "Rename copied file to final filename",
+          "risk_hint": "low"
+        }
+      ],
+      "clarification_needed": null,
+      "direct_answer": null
+    },
+    "steps_count": 3,
+    "created_at": "2026-11-26T00:00:00Z"
+  },
+  {
+    "query": "Search for all text files and archive them into text_docs.zip",
+    "plan": {
+      "query": "Search for all text files and archive them into text_docs.zip",
+      "steps": [
+        {
+          "step_id": 1,
+          "tool": "search_files",
+          "args": {
+            "query": "",
+            "extension": "txt"
+          },
+          "reason": "Locate text files across the workspace",
+          "risk_hint": "low"
+        },
+        {
+          "step_id": 2,
+          "tool": "zip_files",
+          "args": {
+            "paths": [
+              "$step_1.output.path"
+            ],
+            "output_zip": "text_docs.zip"
+          },
+          "reason": "Bundle matched text files into a zip archive",
+          "risk_hint": "low"
+        }
+      ],
+      "clarification_needed": null,
+      "direct_answer": null
+    },
+    "steps_count": 2,
+    "created_at": "2026-11-26T00:00:00Z"
+  },
+  {
+    "query": "kill the process",
+    "plan": {
+      "query": "kill the process",
+      "steps": [],
+      "clarification_needed": "Which process would you like me to terminate? Please provide its name (e.g., 'notepad.exe') or its numeric Process ID (PID).",
+      "direct_answer": null
+    },
+    "steps_count": 0,
+    "created_at": "2026-11-26T00:00:00Z"
+  },
+  {
+    "query": "how do I install python on windows?",
+    "plan": {
+      "query": "how do I install python on windows?",
+      "steps": [],
+      "clarification_needed": null,
+      "direct_answer": "You can install Python on Windows by downloading the official installer from python.org, or by running 'winget install Python.Python.3.12' in PowerShell. Make sure to check the box 'Add python.exe to PATH' during installation."
+    },
+    "steps_count": 0,
+    "created_at": "2026-11-26T00:00:00Z"
   }
 ]
