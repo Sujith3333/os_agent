@@ -1,3 +1,4 @@
+
 from __future__ import annotations
 
 import json
@@ -10,6 +11,7 @@ from .vector_store import VectorStore
 
 logger = logging.getLogger("memory.prompt_updater")
 
+
 class FewShotPromptUpdater:
     """
     Coordinates query embedding, vector similarity retrieval, and dynamic
@@ -20,7 +22,7 @@ class FewShotPromptUpdater:
         self,
         vector_store: VectorStore | None = None,
         embeddings: CloudflareEmbeddings | None = None,
-        min_score: float = 0.75,
+        min_score: float = 0.65,
         top_k: int = 3,
         step_threshold: int = 10,
     ) -> None:
@@ -39,7 +41,7 @@ class FewShotPromptUpdater:
         Otherwise, at most 2 examples are included.
 
         Falls back to default SYSTEM_PROMPT if:
-        1. No matches meet the min_score threshold (0.75).
+        1. No matches meet the min_score threshold (0.65).
         2. Embedding or vector search fails.
         """
         try:
@@ -99,7 +101,7 @@ class FewShotPromptUpdater:
             )
             return dynamic_prompt
 
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             logger.warning(
                 "Dynamic few-shot retrieval failed (%s); falling back to default system prompt.",
                 exc,
@@ -127,3 +129,4 @@ class FewShotPromptUpdater:
             await self.embeddings.close()
         if hasattr(self.vector_store, "close"):
             self.vector_store.close()
+

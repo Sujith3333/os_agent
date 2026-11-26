@@ -1,3 +1,4 @@
+
 from __future__ import annotations
 
 import atexit
@@ -18,6 +19,7 @@ logger = logging.getLogger("memory.vector_store")
 
 DEFAULT_COLLECTION_NAME = "GOLD_PLANS"
 DEFAULT_VECTOR_SIZE = 1024
+
 
 class VectorStore:
     """
@@ -81,6 +83,8 @@ class VectorStore:
         Stores query, plan, steps_count, and created_at in the payload.
         """
         point_id = str(uuid.uuid5(uuid.NAMESPACE_DNS, query))
+
+
 
         steps = plan.get("steps", []) if isinstance(plan, dict) else []
         steps_count = len(steps)
@@ -146,7 +150,7 @@ class VectorStore:
         self,
         query_vector: list[float],
         limit: int = 3,
-        score_threshold: float = 0.75,
+        score_threshold: float = 0.65,
     ) -> list[dict[str, Any]]:
         """
         Performs vector similarity search against stored examples.
@@ -240,3 +244,4 @@ class VectorStore:
                 logger.warning("Error closing Qdrant client: %s", exc)
             finally:
                 self._client = None
+
