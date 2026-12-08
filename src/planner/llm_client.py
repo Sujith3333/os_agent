@@ -7,6 +7,8 @@ from typing import Any
 import httpx
 from dotenv import load_dotenv
 
+from src.observability.tracer import record_generation_output, trace_llm_generation
+
 load_dotenv()
 
 logger = logging.getLogger("planner.client")
@@ -71,47 +73,54 @@ class LLMClient:
         """
         last_exc: Exception | None = None
 
-        for attempt in range(self.max_retries + 1):
-            try:
-                response = await self._http.post(
-                    self._url, headers=self._headers, json=payload
-                )
-                response.raise_for_status()
-                logger.info(
-                    "Cloudflare AI HTTP %d response received (%d bytes)",
-                    response.status_code, len(response.content)
-                )
-                return response.json()
+        with trace_llm_generation(
+            "cloudflare.chat_completion",
+            model=payload.get("model"),
+            input_data=payload.get("messages"),
+        ) as gen:
+            for attempt in range(self.max_retries + 1):
+                try:
+                    response = await self._http.post(
+                        self._url, headers=self._headers, json=payload
+                    )
+                    response.raise_for_status()
+                    logger.info(
+                        "Cloudflare AI HTTP %d response received (%d bytes)",
+                        response.status_code, len(response.content)
+                    )
+                    data = response.json()
+                    record_generation_output(gen, data)
+                    return data
 
-            except httpx.HTTPStatusError as exc:
-                status = exc.response.status_code
-                body = exc.response.text[:500]
-                last_exc = exc
+                except httpx.HTTPStatusError as exc:
+                    status = exc.response.status_code
+                    body = exc.response.text[:500]
+                    last_exc = exc
 
-                if status not in RETRIABLE_STATUS_CODES or attempt == self.max_retries:
-                    raise LLMError(
-                        f"Cloudflare request failed (status={status}, attempt={attempt + 1}/{self.max_retries + 1}): {body}"
-                    ) from exc
+                    if status not in RETRIABLE_STATUS_CODES or attempt == self.max_retries:
+                        raise LLMError(
+                            f"Cloudflare request failed (status={status}, attempt={attempt + 1}/{self.max_retries + 1}): {body}"
+                        ) from exc
 
-                backoff = 2**attempt
-                logger.warning(
-                    "Retriable error (status=%d) on attempt %d/%d, backing off %ds",
-                    status, attempt + 1, self.max_retries + 1, backoff,
-                )
-                await asyncio.sleep(backoff)
+                    backoff = 2**attempt
+                    logger.warning(
+                        "Retriable error (status=%d) on attempt %d/%d, backing off %ds",
+                        status, attempt + 1, self.max_retries + 1, backoff,
+                    )
+                    await asyncio.sleep(backoff)
 
-            except httpx.TimeoutException as exc:
-                last_exc = exc
-                if attempt == self.max_retries:
-                    raise LLMError(
-                        f"Cloudflare request timed out after {self.max_retries + 1} attempts"
-                    ) from exc
-                backoff = 2**attempt
-                logger.warning(
-                    "Cloudflare request timed out on attempt %d/%d, backing off %ds...",
-                    attempt + 1, self.max_retries + 1, backoff,
-                )
-                await asyncio.sleep(backoff)
+                except httpx.TimeoutException as exc:
+                    last_exc = exc
+                    if attempt == self.max_retries:
+                        raise LLMError(
+                            f"Cloudflare request timed out after {self.max_retries + 1} attempts"
+                        ) from exc
+                    backoff = 2**attempt
+                    logger.warning(
+                        "Cloudflare request timed out on attempt %d/%d, backing off %ds...",
+                        attempt + 1, self.max_retries + 1, backoff,
+                    )
+                    await asyncio.sleep(backoff)
 
         raise LLMError(f"Exhausted retries: {last_exc}")
 
