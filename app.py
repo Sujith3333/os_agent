@@ -6,7 +6,10 @@ import atexit
 import os
 from pathlib import Path
 import sys
+import uuid
 from dotenv import load_dotenv
+from langgraph.checkpoint.memory import MemorySaver
+from langgraph.types import Command
 import streamlit as st
 
 load_dotenv()
@@ -16,7 +19,7 @@ Path(WORKSPACE_ROOT).mkdir(parents=True, exist_ok=True)
 os.environ["AGENT_WORKSPACE_ROOT"] = WORKSPACE_ROOT
 
 from src.graph.graph import build_graph
-from src.graph.nodes import _planner, _summarizer
+from src.graph.nodes import get_planner, get_prompt_updater
 from src.logging import get_logger, setup_logging
 from src.observability.tracer import get_langfuse_callback, is_langfuse_enabled
 from main import format_session_context
@@ -27,8 +30,9 @@ logger = get_logger("ui")
 
 def _cleanup_resources():
     try:
-        if _planner and _planner._prompt_updater:
-            _planner._prompt_updater.vector_store.close()
+        from src.graph import nodes as _nodes
+        if _nodes._prompt_updater is not None:
+            _nodes._prompt_updater.vector_store.close()
     except Exception:
         pass
 
@@ -70,17 +74,18 @@ def run_async(coro):
 
 @st.cache_resource
 def get_compiled_graph():
-    """Builds and caches the compiled LangGraph StateGraph instance."""
-    return build_graph()
+    """Builds and caches the compiled LangGraph StateGraph instance with checkpointer."""
+    return build_graph(checkpointer=MemorySaver())
 
 
 async def warmup_engine():
     """Pre-warms Cloudflare connection pools and seeds the gold plan vector store."""
     try:
-        await _planner.warmup()
-        if _planner._prompt_updater:
-            vs = _planner._prompt_updater.vector_store
-            emb = _planner._prompt_updater.embeddings
+        planner = get_planner()
+        await planner.warmup()
+        if planner._prompt_updater:
+            vs = planner._prompt_updater.vector_store
+            emb = planner._prompt_updater.embeddings
             if vs.count() == 0:
                 await vs.seed_if_empty(emb)
     except Exception as exc:
@@ -119,8 +124,9 @@ with st.sidebar:
     else:
         st.info("⚪ Langfuse Tracing: Standby (Keys optional in .env)")
 
+    # Vector store state
     try:
-        qdrant_count = _planner._prompt_updater.vector_store.count() if _planner._prompt_updater else 0
+        qdrant_count = get_prompt_updater().vector_store.count()
         st.write(f"**Vector Store (Gold Plans):** `{qdrant_count}` entries")
     except Exception:
         st.write("**Vector Store:** Active")
@@ -180,17 +186,12 @@ if st.session_state.pending_approval:
             cb = get_langfuse_callback()
             if cb:
                 callbacks.append(cb)
-            config = {"callbacks": callbacks} if callbacks else None
+            config = {"configurable": {"thread_id": pending["thread_id"]}}
+            if callbacks:
+                config["callbacks"] = callbacks
 
             with st.spinner("Executing..."):
-                result = run_async(graph.ainvoke({
-                    "query": pending["query"],
-                    "plan": pending["plan"],
-                    "context": None,
-                    "workspace_root": WORKSPACE_ROOT,
-
-                    "results": [],
-                }, config=config))
+                result = run_async(graph.ainvoke(Command(resume=True), config=config))
 
             final_msg = result.get("final_message", "Execution completed.")
             st.session_state.session_history.append({"query": pending["query"], "response": final_msg})
@@ -210,10 +211,23 @@ if st.session_state.pending_approval:
 
     with col2:
         if st.button("Reject", type="secondary", use_container_width=True):
-            st.session_state.session_history.append({"query": pending["query"], "response": "Execution declined by user."})
+            graph = get_compiled_graph()
+            callbacks = []
+            cb = get_langfuse_callback()
+            if cb:
+                callbacks.append(cb)
+            config = {"configurable": {"thread_id": pending["thread_id"]}}
+            if callbacks:
+                config["callbacks"] = callbacks
+
+            with st.spinner("Cancelling..."):
+                result = run_async(graph.ainvoke(Command(resume=False), config=config))
+
+            final_msg = result.get("final_message", "Execution declined by user.")
+            st.session_state.session_history.append({"query": pending["query"], "response": final_msg})
             st.session_state.messages.append({
                 "role": "assistant",
-                "content": "Execution declined by user.",
+                "content": final_msg,
                 "risk_tier": "refuse",
             })
             st.session_state.pending_approval = None
@@ -227,18 +241,15 @@ if user_input and not st.session_state.pending_approval:
     with st.chat_message("user"):
         st.markdown(user_input)
 
-    captured_preview = []
-
-    def stream_approval_hook(preview: str) -> bool:
-        captured_preview.append(preview)
-        return False
-
     graph = get_compiled_graph()
     callbacks = []
     cb = get_langfuse_callback()
     if cb:
         callbacks.append(cb)
-    config = {"callbacks": callbacks} if callbacks else None
+    thread_id = str(uuid.uuid4())
+    config = {"configurable": {"thread_id": thread_id}}
+    if callbacks:
+        config["callbacks"] = callbacks
 
     context = format_session_context(st.session_state.session_history, max_turns=4)
 
@@ -247,19 +258,23 @@ if user_input and not st.session_state.pending_approval:
             "query": user_input,
             "context": context,
             "workspace_root": WORKSPACE_ROOT,
-            "approval_hook": stream_approval_hook,
+            "use_interrupt": True,
             "results": [],
         }, config=config))
 
     route = result.get("route")
     risk_tier = result.get("risk_tier", "low")
+    interrupts = result.get("__interrupt__")
 
-    if captured_preview and route == "human_confirm" and not result.get("human_approved"):
+    # If the plan required human confirmation and paused via interrupt, display approval card
+    if interrupts:
+        payload = interrupts[0].value if hasattr(interrupts[0], "value") else interrupts[0]
+        preview = payload.get("preview", "") if isinstance(payload, dict) else str(payload)
         st.session_state.pending_approval = {
             "query": user_input,
-            "plan": result.get("plan"),
-            "preview": captured_preview[0],
-            "risk_tier": risk_tier,
+            "preview": preview,
+            "risk_tier": payload.get("risk_tier", risk_tier) if isinstance(payload, dict) else risk_tier,
+            "thread_id": thread_id,
         }
         st.rerun()
     else:

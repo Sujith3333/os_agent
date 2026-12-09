@@ -2,16 +2,16 @@ from __future__ import annotations
 
 import asyncio
 import json
+from typing import Any
 
 from langgraph.graph import END, StateGraph
 
 from src.verifier import MAX_ATTEMPTS
 
 from .nodes import (
-    _planner,
-    _summarizer,
     audit_node,
     auto_execute_node,
+    close_singletons,
     executor_node,
     human_confirm_node,
     planner_node,
@@ -73,7 +73,11 @@ def route_after_verifier(state: AgentState) -> str:
 
     return "done"
 
-def build_graph():
+
+# ---- graph construction -----------------------------------------------------
+
+
+def build_graph(checkpointer: Any = None):
     """
     Constructs and compiles the LangGraph StateGraph. Call this once at
     process startup and reuse the compiled graph across requests.
@@ -140,8 +144,15 @@ def build_graph():
 
     graph.add_edge("audit", END)
 
-    return graph.compile()
+    return graph.compile(checkpointer=checkpointer)
 
+
+# Module-level compiled graph. NOTE: planner_node is async (it awaits the
+# Cloudflare HTTP call), so this graph must be invoked with `.ainvoke(...)`,
+# not `.invoke(...)`. LangGraph runs any sync nodes fine under ainvoke too.
+#
+#   from src.graph.graph import agent_graph
+#   result = await agent_graph.ainvoke({"query": "delete temp files older than 30 days"})
 agent_graph = build_graph()
 
 async def _smoke_test() -> None:
@@ -150,8 +161,9 @@ async def _smoke_test() -> None:
     )
     print(json.dumps(result.get("final_message"), indent=2))
 
-    await _planner.aclose()
-    await _summarizer.aclose()
+    # Clean up the pooled Planner's and Summarizer's HTTP clients on shutdown.
+    await close_singletons()
+
 
 if __name__ == "__main__":
     asyncio.run(_smoke_test())

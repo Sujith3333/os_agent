@@ -6,11 +6,14 @@ from typing import Any
 from dotenv import load_dotenv
 
 load_dotenv()
+from langgraph.types import interrupt
 
 from src.audit import AuditEntry, append_entry
 from src.confirm import confirm_plan
+from src.confirm.diff_preview import has_blocking_grounding_issue, render_preview
+from src.confirm.resolvers import ground_plan
 from src.executor import run_plan
-from src.executor.executor import _invoke_tool
+from src.executor.executor import _invoke_tool, _pre_execution_guard, resolve_step_args
 from src.memory import FewShotPromptUpdater
 from src.planner import Planner, PlannerError, Summarizer
 from src.risk import classify
@@ -20,10 +23,46 @@ from .state import AgentState
 
 logger = logging.getLogger("graph.nodes")
 
-_prompt_updater = FewShotPromptUpdater()
-_planner = Planner(prompt_updater=_prompt_updater)
-_summarizer = Summarizer()
+# Lazy-initialized shared instances (avoid Qdrant lock / env requirements at import time).
+_prompt_updater: FewShotPromptUpdater | None = None
+_planner: Planner | None = None
+_summarizer: Summarizer | None = None
 
+
+def get_prompt_updater() -> FewShotPromptUpdater:
+    """Returns the shared FewShotPromptUpdater, creating it on first use."""
+    global _prompt_updater
+    if _prompt_updater is None:
+        _prompt_updater = FewShotPromptUpdater()
+    return _prompt_updater
+
+
+def get_planner() -> Planner:
+    """Returns the shared Planner, creating it on first use."""
+    global _planner
+    if _planner is None:
+        _planner = Planner(prompt_updater=get_prompt_updater())
+    return _planner
+
+
+def get_summarizer() -> Summarizer:
+    """Returns the shared Summarizer, creating it on first use."""
+    global _summarizer
+    if _summarizer is None:
+        _summarizer = Summarizer()
+    return _summarizer
+
+
+async def close_singletons() -> None:
+    """Closes any initialized Planner/Summarizer HTTP and vector-store clients."""
+    if _planner is not None:
+        await _planner.aclose()
+    if _summarizer is not None:
+        await _summarizer.aclose()
+
+# Root directory the agent is allowed to touch. All Planner-emitted paths
+# are workspace-relative and get resolved against this before any risk
+# check or execution -- see risk/path_guard.py.
 WORKSPACE_ROOT = os.getenv("AGENT_WORKSPACE_ROOT", os.path.join(os.getcwd(), "workspace"))
 
 async def planner_node(state: AgentState) -> dict:
@@ -59,7 +98,7 @@ async def planner_node(state: AgentState) -> dict:
         logger.info("Planner invoked for dynamic replanning pass %d with failure context", replan_count)
 
     try:
-        plan = await _planner.plan(query=state["query"], context=context)
+        plan = await get_planner().plan(query=state["query"], context=context)
     except PlannerError as exc:
         logger.error("Planner failed: %s", exc)
         return {
@@ -74,7 +113,8 @@ async def planner_node(state: AgentState) -> dict:
         "replan_context": None,
     }
     if replan_context:
-        out["results"] = []
+        out["results"] = []  # Reset results so new plan executes cleanly
+        out["escalated_step_ids"] = []
 
     if plan.direct_answer:
         out["final_message"] = plan.direct_answer
@@ -144,9 +184,29 @@ def human_confirm_node(state: AgentState) -> dict:
     if plan is None:
         return {"human_approved": False}
 
+    workspace_root = state.get("workspace_root") or WORKSPACE_ROOT
+    if state.get("use_interrupt"):
+        groundings = ground_plan(plan, workspace_root)
+        blocking_reason = has_blocking_grounding_issue(groundings)
+        preview = render_preview(plan, groundings)
+        if blocking_reason:
+            logger.warning("Human confirmation blocked by grounding issue: %s", blocking_reason)
+            return {
+                "human_approved": False,
+                "risk_reason": blocking_reason,
+                "final_message": preview,
+            }
+        approved = bool(interrupt({"preview": preview, "risk_tier": state.get("risk_tier")}))
+        reason = "approved by human" if approved else "declined by human"
+        logger.info("Human confirm outcome (interrupt): %s | %s", "approved" if approved else "declined", reason)
+        return {
+            "human_approved": approved,
+            "risk_reason": reason if not approved else state.get("risk_reason"),
+            "final_message": preview if not approved else None,
+        }
     approval_hook = state.get("approval_hook") or (lambda preview: False)
 
-    outcome = confirm_plan(plan, workspace_root=WORKSPACE_ROOT, approval_hook=approval_hook)
+    outcome = confirm_plan(plan, workspace_root=workspace_root, approval_hook=approval_hook)
     logger.info("Human confirm outcome: %s | %s", outcome.approved, outcome.reason)
 
     return {
@@ -187,9 +247,11 @@ def executor_node(state: AgentState) -> dict:
         return {"results": results}
 
     results_by_id = {r["step_id"]: r for r in existing_results}
-    retry_ids = {
-        r["step_id"] for r in existing_results
-        if r["status"] != "success" or not r["verified"]
+    retry_ids = set(steps_needing_retry(existing_results))
+    executed_outputs = {
+        r["step_id"]: r["output"]
+        for r in existing_results
+        if r["status"] == "success"
     }
 
     for step in plan.steps:
@@ -198,11 +260,16 @@ def executor_node(state: AgentState) -> dict:
         prior = results_by_id[step.step_id]
         attempts = prior["attempts"] + 1
         try:
-            content, artifact = _invoke_tool(step.tool.value, prior["resolved_args"], step.step_id)
+            resolved_args = prior.get("resolved_args") or {}
+            if not resolved_args and step.args:
+                resolved_args = resolve_step_args(step, executed_outputs)
+            _pre_execution_guard(step.tool.value, resolved_args, workspace_root)
+            content, artifact = _invoke_tool(step.tool.value, resolved_args, step.step_id)
             results_by_id[step.step_id] = {
-                **prior, "status": "success", "output": artifact, "message": content,
-                "attempts": attempts, "error": None,
+                **prior, "resolved_args": resolved_args, "status": "success",
+                "output": artifact, "message": content, "attempts": attempts, "error": None,
             }
+            executed_outputs[step.step_id] = artifact
         except Exception as exc:  # noqa: BLE001
             results_by_id[step.step_id] = {
                 **prior, "status": "failed", "attempts": attempts,
@@ -278,7 +345,8 @@ async def audit_node(state: AgentState) -> dict:
     append_entry(entry)
 
     if state.get("route") == "refuse":
-        final_message = await _summarizer.summarize_refusal(
+        # Pass refusal reason to summarizer to produce a friendly user-facing explanation
+        final_message = await get_summarizer().summarize_refusal(
             state.get("query", ""), state.get("risk_reason", "request blocked by policy")
         )
     elif state.get("final_message") and not results:
@@ -286,7 +354,7 @@ async def audit_node(state: AgentState) -> dict:
     elif not results:
         final_message = "No actions were performed."
     else:
-        final_message = await _summarizer.summarize(state.get("query", ""), results, escalated)
+        final_message = await get_summarizer().summarize(state.get("query", ""), results, escalated)
 
     logger.info("Audit entry appended for query: '%s' (final message: %s)", entry.query, final_message)
     return {"final_message": final_message}

@@ -73,13 +73,17 @@ def list_files(path: str = ".") -> tuple[str, dict]:
     except Exception as exc:
         return f"Error listing files: {exc}", {"success": False, "error": str(exc)}
 
+def _validate_entry_name(name: str) -> None:
+    if not name or "/" in name or "\\" in name or name in (".", ".."):
+        raise ValueError(f"Invalid entry name '{name}': must be a single file or folder name")
 @tool(response_format="content_and_artifact")
 def create_folder(name: str, path: str = ".") -> tuple[str, dict]:
     """Creates a new folder inside the workspace root (or inside subfolder if path is provided)."""
     try:
+        _validate_entry_name(name)
         folder_path = path if path and path != "." else "."
-        parent = workspace_path(folder_path)
-        target = parent / name
+        workspace_path(folder_path)
+        target = workspace_path(str(Path(folder_path) / name))
         target.mkdir(parents=True, exist_ok=True)
         rel = str(target.relative_to(Path(get_workspace_root()).resolve()))
         msg = f"Folder '{name}' created in '{folder_path}'." if folder_path != "." else f"Folder '{name}' created successfully."
@@ -91,10 +95,13 @@ def create_folder(name: str, path: str = ".") -> tuple[str, dict]:
 def create_file(name: str, path: str = ".", content: str = "") -> tuple[str, dict]:
     """Creates a new text-based file in the workspace root (or inside subfolder if path is provided)."""
     try:
+        _validate_entry_name(name)
         folder_path = path if path and path != "." else "."
         parent = workspace_path(folder_path)
+        target = workspace_path(str(Path(folder_path) / name))
+        if target.exists():
+            return f"File '{name}' already exists.", {"success": False, "error": "already_exists"}
         parent.mkdir(parents=True, exist_ok=True)
-        target = parent / name
         target.write_text(content, encoding="utf-8")
         rel = str(target.relative_to(Path(get_workspace_root()).resolve()))
         msg = f"File '{name}' created in '{folder_path}'." if folder_path != "." else f"File '{name}' created successfully."
@@ -108,8 +115,14 @@ def write_file(path: str, content: str = "", append: bool = False, new_line: boo
     try:
         target = workspace_path(path)
         target.parent.mkdir(parents=True, exist_ok=True)
-        existing = target.read_text(encoding="utf-8", errors="replace") if target.exists() else ""
-        separator = "\n" if (append and new_line and existing and not existing.endswith("\n")) else ""
+        separator = ""
+        if append and new_line and target.exists():
+            with target.open("rb") as f:
+                f.seek(0, os.SEEK_END)
+                if f.tell() > 0:
+                    f.seek(-1, os.SEEK_END)
+                    if f.read(1) != b"\n":
+                        separator = "\n"
         mode = "a" if append else "w"
         with target.open(mode, encoding="utf-8") as f:
             f.write(separator + content)
@@ -148,8 +161,7 @@ def move_file(src: str, dst: str) -> tuple[str, dict]:
     try:
         source = workspace_path(src)
         root = Path(get_workspace_root()).resolve()
-        dest = (root / dst).resolve()
-        dest.relative_to(root)
+        dest = workspace_path(dst)
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(source), str(dest))
         rel = str(dest.relative_to(root))
@@ -238,6 +250,10 @@ def organize_files_by_type(path: str = ".") -> tuple[str, dict]:
             dest_dir = p / category
             dest_dir.mkdir(exist_ok=True)
             dest = dest_dir / item.name
+            counter = 1
+            while dest.exists():
+                dest = dest_dir / f"{item.stem}_{counter}{item.suffix}"
+                counter += 1
             shutil.move(str(item), str(dest))
             moved.append(str(dest.relative_to(root)))
         msg = f"Organized {len(moved)} file(s) in '{folder_path}'." if folder_path != "." else f"Organized {len(moved)} file(s) successfully."
@@ -252,12 +268,22 @@ def find_duplicates(path: str = ".") -> tuple[str, dict]:
         folder_path = path if path and path != "." else "."
         p = workspace_path(folder_path)
         root = Path(get_workspace_root()).resolve()
-        hashes: dict[str, list[str]] = {}
+        by_size: dict[int, list[Path]] = {}
         for dirpath, _dirs, files in os.walk(p):
             for fname in files:
                 fpath = Path(dirpath, fname)
-                digest = hashlib.md5(fpath.read_bytes()).hexdigest()
-                hashes.setdefault(digest, []).append(str(fpath.relative_to(root)))
+                by_size.setdefault(fpath.stat().st_size, []).append(fpath)
+
+        hashes: dict[str, list[str]] = {}
+        for size_group in by_size.values():
+            if len(size_group) < 2:
+                continue
+            for fpath in size_group:
+                h = hashlib.md5()
+                with fpath.open("rb") as f:
+                    for chunk in iter(lambda: f.read(65536), b""):
+                        h.update(chunk)
+                hashes.setdefault(h.hexdigest(), []).append(str(fpath.relative_to(root)))
         groups = [g for g in hashes.values() if len(g) > 1]
         if not groups:
             msg = f"No duplicate files found in '{folder_path}'." if folder_path != "." else "No duplicate files found."
@@ -380,10 +406,10 @@ def search_file_content(query: str, path: str = ".", extension: str = "") -> tup
             rg_bin,
             "--json",
             "--ignore-case",
-            "--hidden",
-            "--no-ignore-vcs",
-            "--glob", "!.git/*",
-            "--follow",
+            "--hidden",             # Search hidden text/config files (.env, .github, etc.)
+            "--no-ignore-vcs",      # Search gitignored text files (.env, logs, local configs)
+            "--glob", "!.git/*",    # Skip internal .git repository objects
+            "--follow",             # Follow directory symlinks
         ]
         if extension:
             glob_pat = f"*{extension}" if extension.startswith(".") else f"*.{extension}"

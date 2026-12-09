@@ -37,6 +37,7 @@ class AgentState(TypedDict, total=False):
 
     human_approved: Optional[bool]
     approval_hook: Optional[ApprovalHook]
+    use_interrupt: Optional[bool]
 
     results: list[StepResult]
     escalated_step_ids: list[int]
