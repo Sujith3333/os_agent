@@ -117,7 +117,10 @@ def _pre_execution_guard(tool_name: str, resolved_args: dict, workspace_root: st
     """Last-mile check, run immediately before dispatch for anything
     touching a path or a process, regardless of what already passed
     Risk Classifier / Human Confirm."""
-    PATH_ARG_KEYS = ("path", "src", "dst", "file_name", "paths")
+    PATH_ARG_KEYS = (
+        "path", "src", "dst", "file_name", "paths",
+        "output_zip", "zip_path", "extract_to", "path1", "path2",
+    )
     for key in PATH_ARG_KEYS:
         if key not in resolved_args:
             continue
@@ -130,8 +133,26 @@ def _pre_execution_guard(tool_name: str, resolved_args: dict, workspace_root: st
             except PathTraversalError as exc:
                 raise GuardViolationError(str(exc)) from exc
 
+    ENTRY_NAME_KEYS = {
+        "create_folder": "name",
+        "create_file": "name",
+        "rename_item": "new_name",
+    }
+    name_key = ENTRY_NAME_KEYS.get(tool_name)
+    if name_key and name_key in resolved_args:
+        entry_name = str(resolved_args[name_key])
+        if "/" in entry_name or "\\" in entry_name or entry_name in ("", ".", "..") or is_protected_path(entry_name):
+            raise GuardViolationError(
+                f"invalid or protected entry name '{entry_name}' for {tool_name}"
+            )
     if tool_name == "kill_process_by_pid":
-        pid = int(resolved_args["pid"])
+        raw_pid = resolved_args.get("pid")
+        if isinstance(raw_pid, list):
+            raise GuardViolationError(f"kill_process_by_pid requires a single scalar pid, got {raw_pid!r}")
+        try:
+            pid = int(raw_pid)
+        except (TypeError, ValueError) as exc:
+            raise GuardViolationError(f"invalid pid {raw_pid!r}") from exc
         if psutil.pid_exists(pid):
             name = psutil.Process(pid).name()
             if is_protected_process_name(name):
@@ -208,11 +229,7 @@ def run_plan(plan: Plan, workspace_root: str) -> list[dict]:
     aborted = False
 
     for step in plan.steps:
-        is_high_risk = (
-            getattr(step, "risk_hint", None) == "high"
-            or getattr(getattr(step, "risk_hint", None), "value", None) == "high"
-            or TOOL_RISK_TIERS.get(step.tool.value, "low") == "high"
-        )
+        is_high_risk = TOOL_RISK_TIERS.get(step.tool.value, "low") == "high"
 
         if aborted:
             skipped_result = StepResult(

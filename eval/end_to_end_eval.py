@@ -37,7 +37,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from src.graph.graph import agent_graph
-from src.graph.nodes import _planner, _summarizer
+from src.graph.nodes import close_singletons
 
 
 def setup_sandbox(sandbox: Path) -> None:
@@ -313,7 +313,7 @@ async def run_benchmark(
                 )
                 duration_ms = int((time.perf_counter() - t0) * 1000)
                 record = build_execution_record(sid, query, final_state, duration_ms)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 duration_ms = int((time.perf_counter() - t0) * 1000)
                 record = {
                     "id": sid,
@@ -339,8 +339,7 @@ async def run_benchmark(
                 json.dump(records, f, indent=2)
             print(f"[+] Results saved to: {json_path.relative_to(BASE_DIR)}")
     finally:
-        await _planner.aclose()
-        await _summarizer.aclose()
+        await close_singletons()
         if not keep_sandbox and SANDBOX_DIR.exists():
             shutil.rmtree(SANDBOX_DIR, ignore_errors=True)
 

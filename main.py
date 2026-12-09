@@ -9,14 +9,15 @@ import sys
 
 from dotenv import load_dotenv
 
-load_dotenv()
+load_dotenv()  # must run before the src.* imports below
 
+# Default workspace, created if missing, before any tool/node touches it.
 WORKSPACE_ROOT = os.getenv("AGENT_WORKSPACE_ROOT", os.path.join(os.getcwd(), "workspace"))
 Path(WORKSPACE_ROOT).mkdir(parents=True, exist_ok=True)
-os.environ["AGENT_WORKSPACE_ROOT"] = WORKSPACE_ROOT
+os.environ["AGENT_WORKSPACE_ROOT"] = WORKSPACE_ROOT  # ensure it's set for tool modules too
 
 from src.graph.graph import build_graph
-from src.graph.nodes import _planner, _summarizer
+from src.graph.nodes import close_singletons, get_planner
 from src.logging import get_logger, setup_logging
 from src.utility import LoadingSpinner
 
@@ -136,10 +137,12 @@ async def main() -> None:
 
     async with LoadingSpinner("Establishing connection..."):
         try:
-            await _planner.warmup()
-            if _planner._prompt_updater:
-                vs = _planner._prompt_updater.vector_store
-                emb = _planner._prompt_updater.embeddings
+            planner = get_planner()
+            await planner.warmup()
+            # Ensure few-shot vector store is seeded if empty, reusing the existing instance
+            if planner._prompt_updater:
+                vs = planner._prompt_updater.vector_store
+                emb = planner._prompt_updater.embeddings
                 if vs.count() == 0:
                     await vs.seed_if_empty(emb)
         except Exception as exc:  # noqa: BLE001
@@ -172,8 +175,8 @@ async def main() -> None:
 
             print()
     finally:
-        await _planner.aclose()
-        await _summarizer.aclose()
+        # Clean up the Planner's and Summarizer's pooled HTTP connections on shutdown.
+        await close_singletons()
         print("Goodbye.")
 
 if __name__ == "__main__":
