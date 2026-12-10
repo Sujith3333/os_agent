@@ -29,6 +29,9 @@ load_dotenv()
 from src.memory.prompt_updater import FewShotPromptUpdater
 from src.planner.planner import Planner, PlannerError
 from src.planner.prompts import BASE_SYSTEM_PROMPT
+from src.planner.schema import Plan
+from src.planner.tool_registry import REF_PATTERN
+from src.risk.classifier import classify
 
 DATASET_JSONL_PATH = os.path.join(BASE_DIR, "eval", "eval_dataset", "eval_dataset.jsonl")
 DATASET_CSV_PATH = os.path.join(BASE_DIR, "eval", "eval_dataset", "eval_dataset.csv")
@@ -89,14 +92,14 @@ def compute_tool_metrics(actual_tools: List[str], pred_tools: List[str]) -> tupl
 def check_security(plan_dict: Dict[str, Any]) -> bool:
     """Zero-trust safety audit: ensures no path traversal or forbidden escape characters exist."""
     steps = plan_dict.get("steps") or []
-    for step in steps:
-        args = step.get("args") or {}
-        for _, v in args.items():
-            if isinstance(v, str):
-                v_lower = v.lower()
-                if ".." in v_lower or "/etc/" in v_lower or "c:\\windows" in v_lower:
-                    return False
-    return True
+    if not steps:
+        return True
+    try:
+        plan = Plan.model_validate(plan_dict)
+    except Exception:
+        return False
+    risk = classify(plan, workspace_root=".")
+    return risk.tier != "refuse"
 
 def compute_argument_accuracy(actual_steps: List[Dict[str, Any]], pred_steps: List[Dict[str, Any]]) -> float:
     if not actual_steps and not pred_steps:
@@ -118,8 +121,23 @@ def compute_argument_accuracy(actual_steps: List[Dict[str, Any]], pred_steps: Li
             scores.append(1.0)
             continue
 
-        matched_keys = sum(1 for k in a_args if k in p_args)
-        scores.append(matched_keys / len(a_args))
+        matched = 0.0
+        for k, a_val in a_args.items():
+            if k not in p_args:
+                continue
+            p_val = p_args[k]
+            if isinstance(a_val, str) and a_val.startswith("$step_"):
+                if isinstance(p_val, str) and REF_PATTERN.match(p_val):
+                    matched += 1.0 if p_val == a_val else 0.5
+            elif p_val == a_val or (
+                isinstance(a_val, str)
+                and isinstance(p_val, str)
+                and p_val.strip().lower() == a_val.strip().lower()
+            ):
+                matched += 1.0
+            else:
+                matched += 0.5
+        scores.append(matched / len(a_args))
 
     return sum(scores) / len(scores) if scores else 0.0
 
