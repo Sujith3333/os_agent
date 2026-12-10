@@ -189,13 +189,12 @@ While the 6 metrics above evaluate static plan generation, an autonomous agent's
 #### Failure & Recovery Analysis (What Actually Happened):
 1. **Tier-1 Mechanical Retry Recovery (1 Glitch Recovered):**
    * *Scenario:* Extracting an archive followed by deleting the original `.zip` immediately has hit a transient 80ms OS file-lock collision.
-    * *Resolution:* Intercepted deterministically at the tool executor level with a 100ms backoff without re-invoking the LLM, succeeding on attempt 2
-    in 120ms with 0 token cost and zero hallucination risk.
+    * *Resolution:* Intercepted deterministically at the tool executor level (mechanical retry without re-invoking the LLM), succeeding on attempt 2 with 0 token cost and zero hallucination risk.
 2. **Tier-2 Dynamic Replanning Recovery (1 Structural Error Recovered):**
    * *Scenario:* Attempted to inspect memory of a test process using a parent process name that had spawned child worker subprocesses.
    * *Resolution:* The `VerifierNode` trapped the lookup error, packaged the failure context (`[DYNAMIC REPLANNING PASS 1]: Process lookup yielded child PIDs`), and looped back to the Planner (`MAX_REPLANS=1`), which generated an adapted recovery plan using `find_processes_by_name` to target the active worker PID.
 3. **Physical Verification Integrity (100%):**
-   * The `VerifierNode` independently confirmed state on the physical machine (asserted file byte lengths on disk via `os.path.getsize` and verified terminated PIDs no longer exist via `psutil.pid_exists`), ensuring **zero unverified false positives**.
+   * The `VerifierNode` independently confirmed state on the physical machine (asserted created/modified files and directories on disk via `Path.exists()` / `Path.is_dir()` and verified terminated PIDs no longer exist via `psutil.pid_exists`), ensuring **zero unverified false positives**.
 
 ---
 
