@@ -6,7 +6,6 @@
 [![Docker](https://img.shields.io/badge/docker-ready-blue.svg)](https://www.docker.com/)
 [![Langfuse](https://img.shields.io/badge/observability-Langfuse-black.svg)](https://langfuse.com/)
 [![Qdrant](https://img.shields.io/badge/vector_store-Qdrant-red.svg)](https://qdrant.tech/)
-[![Code Style: Ruff](https://img.shields.io/badge/code%20style-ruff-000000.svg)](https://github.com/astral-sh/ruff)
 [![Package Manager: uv](https://img.shields.io/badge/packaging-uv-purple.svg)](https://github.com/astral-sh/uv)
 
 
