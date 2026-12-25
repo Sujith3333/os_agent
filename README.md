@@ -157,7 +157,7 @@ SysPilot includes an evaluation engine that benchmarks performance on **120 real
 The automated evaluation runner (`eval/run_eval.py --compare`) measures performance side-by-side across 6 core dimensions:
 
 > [!IMPORTANT]
-> **Strict Train/Eval Holdout Separation:** The Qdrant vector index is populated with only **40 seed golden plans**, whereas the evaluation suite evaluates **120 strictly held-out, non-overlapping test queries** with zero query leakage, guaranteeing that performance gains reflect true semantic retrieval and generalization rather than verbatim memorization.
+> **Strict Train/Eval Holdout Separation:** The Qdrant vector index is populated with only **40 seed golden plans**, whereas the evaluation suite evaluates **120 strictly held-out, non-overlapping test queries** with zero query leakage, guaranteeing that performance gains reflect true semantic retrieval and generalization.
 
 | Metric Category | Base Prompt (Zero-Shot) | Dynamic Plans (Qdrant RAG) | Impact / Delta | Architectural Significance |
 | :--- | :---: | :---: | :---: | :--- |
