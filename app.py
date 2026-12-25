@@ -116,7 +116,7 @@ with st.sidebar:
     st.subheader("System Telemetry")
     st.write(f"**Workspace:** `{WORKSPACE_ROOT}`")
     st.write(f"**Default Model:** `{os.getenv('DEFAULT_MODEL', '@cf/zai-org/glm-4.7-flash')}`")
-    st.write(f"**Summarizer:** `{os.getenv('SUMMARIZER_MODEL', '@cf/meta/llama-3.2-3b-instruct')}`")
+    st.write(f"**Summarizer:** `{os.getenv('SUMMARIZER_MODEL', '@cf/meta/llama-3.1-8b-instruct-fast')}`")
 
     langfuse_active = is_langfuse_enabled()
     if langfuse_active:

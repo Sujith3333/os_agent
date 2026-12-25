@@ -12,7 +12,7 @@ load_dotenv()
 
 logger = logging.getLogger("summarizer")
 
-DEFAULT_SUMMARIZER_MODEL = "@cf/meta/llama-3.2-3b-instruct"
+DEFAULT_SUMMARIZER_MODEL = "@cf/meta/llama-3.1-8b-instruct-fast"
 SUMMARY_MODEL_ID = os.getenv("SUMMARIZER_MODEL", os.getenv("SUMMARY_MODEL", DEFAULT_SUMMARIZER_MODEL))
 
 class Summarizer:

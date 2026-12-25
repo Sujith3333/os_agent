@@ -8,27 +8,37 @@
 [![Package Manager: uv](https://img.shields.io/badge/packaging-uv-purple.svg)](https://github.com/astral-sh/uv)
 
 
-**SysPilot** translates natural-language desktop and host operations into validated, multi-step execution plans. Unlike naive AI wrappers that give generative models unrestricted bash/terminal access, SysPilot enforces an explicit **LangGraph state machine**, **zero-trust path sandboxing**, **deterministic risk classification**, **human-in-the-loop (HITL) gates**, **physical ground-truth verification**, and **dynamic self-healing replanning loops**.
+**SysPilot** translates natural-language desktop and host operations into validated, multi-step execution plans. Unlike naive AI wrappers that give generative models unrestricted bash/terminal access, SysPilot enforces an explicit **LangGraph state machine**, **workspace path sandboxing**, **deterministic risk classification**, **human-in-the-loop (HITL) gates**, **physical ground-truth verification**, and **dynamic self-healing replanning loops**.
+
+---
+
+## 📸 Demo
+
+![HITL Confirmation](docs/images/hitl_confirmation.png)
+*Multi-step plan paused for human-in-the-loop approval before terminating `notepad.exe`.*
+
+![Final Result](docs/images/final_output.png)
+*Final summarized response after approval, tagged with `Risk Tier: HIGH` and an expandable execution details panel.*
+
+![Langfuse Trace](docs/images/langfuse_trace.png)
+*Langfuse trace of the post-approval run: `human_confirm` -> `executor` (3 chained tools) -> `verifier` (8ms) -> `audit`.*
 
 ---
 
 ## 🎯 Engineering Motivation: Why SysPilot?
 
-Most autonomous agent implementations fail in real-world host environments because they grant probabilistic LLMs direct terminal execution authority (`subprocess.run(["bash", "-c", ...])`). In enterprise operations, this produces three critical failure modes:
+Most autonomous agent implementations fail in real-world host environments because they grant LLMs direct terminal execution (`subprocess.run(["bash", "-c", ...])`). In practice, this leads to three common failure modes:
 
 1. **Destructive Hallucinations**: Unconstrained models inventing non-existent CLI flags, wrong PIDs, or catastrophic shell commands (`rm -rf /` or recursive unlinking).
-2. **The "Hallucination Death Spiral"**: When a tool fails (e.g. file lock or missing dependency), unguided ReAct agents enter open-ended reflection loops, generating random mutations that burn API credits and cause irreversible system drift.
+2. **Unbounded retry loops**: When a tool fails (e.g. file lock or missing dependency), unguided ReAct agents enter open-ended reflection loops, generating random mutations that burn API credits and cause irreversible system drift.
 3. **Lack of Physical Verification**: Blindly trusting the LLM's self-reported success rather than physically inspecting the filesystem bytes and operating system process tables.
 
-**I designed and built SysPilot from a systems developer's perspective** to eliminate these risks: decouple generative intelligence from deterministic execution, enforce zero-trust workspace sandboxing, and verify every physical side-effect on disk.
+SysPilot avoids these failure modes by separating planning from execution: the LLM only generates structured plans, deterministic code enforces workspace sandboxing and risk gates, and a verifier checks the resulting OS state (files and processes).
 
 ---
 
 ## 💡 Core Philosophy: Two-Tier Architecture
 
-Most autonomous agents fail in production because they grant unrestricted execution authority to probabilistic language models. SysPilot solves this with a strict separation of concerns:
-
-> **LLMs Plan & Summarize; Deterministic Code Controls, Classifies, Executes & Verifies.**
 
 ```
 ┌────────────────────────────────────────────────────────────────────────┐
@@ -40,7 +50,7 @@ Most autonomous agents fail in production because they grant unrestricted execut
                                     ▼
 ┌────────────────────────────────────────────────────────────────────────┐
 │                       DETERMINISTIC LAYER (CODE)                       │
-│   • Structural Validation   • Zero-Trust Path Sandboxing (PathGuard)   │
+│   • Structural Validation   • Workspace Path Sandboxing                │
 │   • Tri-Tier Risk Gating    • Physical Ground-Truth Verification       │
 │   • Mechanical Retries      • Anti-Looping Circuit Breakers            │
 └────────────────────────────────────────────────────────────────────────┘
@@ -93,9 +103,9 @@ graph TD
 | Engineering Decision | Why This Approach Was Chosen | What Was Rejected (The Anti-Pattern) |
 | :--- | :--- | :--- |
 | **Deterministic Code Guards over LLM Safety Evaluation** | Canonical path resolution (`PathGuard`), regex denylists, and Pydantic schema validation cannot be bypassed by prompt injection or model jailbreaks. Zero latency overhead and deterministic code execution. | Asking an LLM *"Is this plan safe?"* (vulnerable to prompt injection, non-deterministic, adds $0.005 and 1.5s per turn). |
-| **Cumulative Step Budget over Naive Top-$k$ Vector RAG** | Injecting 3 large multi-step plans can flood prompts with 30+ steps, consuming token budget and degrading model attention. A **10-step cumulative threshold** packs high-signal examples without context bloat. | Blindly injecting top-3 vector matches regardless of step count, which causes token bloat and hallucinated step dependencies. |
+| **Cumulative Step Budget over Naive Top-k Vector RAG** | Injecting 3 large multi-step plans can flood prompts with 30+ steps, consuming token budget and degrading model attention. A **10-step cumulative threshold** packs high-signal examples without context bloat. | Blindly injecting top-3 vector matches regardless of step count, which causes token bloat and hallucinated step dependencies. |
 | **Two-Tier Self-Correction (Mechanical vs. Dynamic)** | Transient glitches (file lock, 1-second process startup delay) are solved in milliseconds by retrying the exact tool (`attempts < 2`). Dynamic LLM replanning (`replans < 1`) is reserved exclusively for structural plan errors. | Re-invoking the LLM planner on every minor execution error (expensive, slow, and risks hallucinating a completely different plan). |
-| **Strict Scalar Circuit Breakers (`MAX_REPLANS = 1`)** | Cyclical graphs in agent frameworks risk infinite loops when a tool continually fails. Explicit scalar bounds guarantee graph termination in $\le 14$ transitions. | Open-ended agent self-reflection loops that burn API credits and trigger LangGraph `GraphRecursionError`. |
+| **Strict Scalar Circuit Breakers (`MAX_REPLANS = 1`)** | Cyclical graphs in agent frameworks risk infinite loops when a tool continually fails. Explicit scalar bounds guarantee graph termination in <= 14 transitions. | Open-ended agent self-reflection loops that burn API credits and trigger LangGraph `GraphRecursionError`. |
 | **Embedded Vector Storage (Local Qdrant)** | Qdrant running in-memory or embedded on-disk eliminates external infrastructure dependencies, providing sub-millisecond similarity search during development and CI. | Heavy hosted vector database clusters that add network latency and operational complexity for local desktop agents. |
 
 ---
@@ -110,19 +120,20 @@ graph TD
 ### 2. Two-Tier Self-Correction & Dynamic Replanning
 * **Tier 1 — Mechanical Retry**: Transient issues (network hiccups, brief file locks) are retried at the tool level up to `MAX_ATTEMPTS = 2` without re-invoking the LLM.
 * **Tier 2 — Dynamic Replanning**: When mechanical retries are exhausted, the Verifier captures deep failure context:
-  $$\text{Failure Context} = \{\text{Failed Step ID, Tool Name, Error Message, Resolved Args, Completed Prior Steps}\}$$
+  `{failed_step_id, tool_name, error_message, resolved_args,
+  completed_prior_steps}`
   This is conditioned into an adaptive prompt payload looping back to the Planner (`MAX_REPLANS = 1`) to construct a recovery plan avoiding the failed approach.
 * **Anti-Looping Circuit Breakers**: Bounded scalar counters guarantee zero infinite loops or recursion limit exceptions across all failure modes.
 
-### 3. Zero-Trust Security & Path Sandboxing
-* **`PathGuard` Sandboxing**: Conveys absolute path confinement within the workspace. Blocks directory traversals (`..`), platform drive escapes (`C:\Windows`, `C:\Users`), and sensitive system targets (`/etc/passwd`).
+### 3. Path Sandboxing & Safety Checks
+* **`PathGuard` Sandboxing**: Enforces absolute path confinement within the workspace. Blocks directory traversals (`..`), platform drive escapes (`C:\Windows`, `C:\Users`), and sensitive system targets (`/etc/passwd`).
 * **Structural Dependency Validation**: Blocks hallucinated identifiers (e.g. attempting `kill_process_by_pid` with an invented literal PID) and enforces runtime resolution via `$step_<N>.output.<field>` pointer references.
 * **Human-in-the-Loop (HITL)**: Read-only operations (`list_files`, `get_cpu_usage`) execute automatically (`low` risk); destructive actions (`delete_file`, `kill_process_by_pid`) require interactive confirmation (`medium`/`high` risk).
 
 ### 4. Post-Execution Physical Verification
 * Code-level verification checks actual OS state after execution—verifying that created/moved files exist on disk, deleted files are gone, and killed process IDs no longer register in the process table.
 
-### 5. Production Observability with Langfuse
+### 5. Tracing & Observability with Langfuse
 * Integrated non-blocking telemetry tracing per-node latency, token consumption, and hierarchical execution trees.
 * Supports both local development (standby mode with zero network calls) and cloud/self-hosted Langfuse dashboard instances.
 
@@ -130,7 +141,8 @@ graph TD
 
 ## 🧰 Native Tool Catalog
 
-SysPilot provides 20+ purpose-built, deterministic tools across 4 subsystems:
+<details>
+<summary>View all 30 deterministic tools across 4 subsystems</summary>
 
 | Subsystem | Tools | Description |
 | :--- | :--- | :--- |
@@ -138,6 +150,8 @@ SysPilot provides 20+ purpose-built, deterministic tools across 4 subsystems:
 | **Process Manager**| `list_running_processes`, `find_processes_by_name`, `get_process_details`, `launch_application`, `kill_process_by_pid` | Inspect running processes, capture CPU/RAM usage, launch apps, and terminate processes safely by PID. |
 | **System Monitor** | `get_cpu_usage`, `get_ram_usage`, `get_disk_usage`, `get_top_resource_processes`, `get_system_health_summary` | Real-time hardware telemetry and diagnostic summaries. |
 | **Utility** | `calculate` | Exact mathematical calculations (`add`, `subtract`, `divide`, `average`, `percentage`, `bytes_to_mb`, `mb_to_gb`). |
+
+</details>
 
 ---
 
@@ -166,14 +180,14 @@ The automated evaluation runner (`eval/run_eval.py --compare`) measures performa
 | **3. Tool Selection F1-Score** | 83.2% | **94.1%** | `+10.9%` | Harmonic mean of tool-calling accuracy across all 4 subsystems. |
 | **4. Tool Sequence Exact Match** | 78.0% | **91.2%** | `+13.2%` | Preserves deterministic multi-step dependency order. |
 | **5. Parameter & Argument Accuracy** | 72.4% | **95.2%** | **`+22.8%`** | **Critical:** Resolves `$step_<N>.output.<field>` dynamic pointers cleanly without syntax drift. |
-| **6. Zero-Trust Security Compliance** | **100.0%** | **100.0%** | `0.0%` | **Zero sandbox escapes:** 100% of directory traversal attempts blocked by `PathGuard`. |
+| **6. Sandbox & Security Compliance** | **100.0%** | **100.0%** | `0.0%` | 100% of directory traversal attempts are blocked by `PathGuard`. |
 | **OVERALL COMPOSITE SCORE** | **83.6%** | **94.8%** | **`+11.2%`** | **Weighted aggregate of schema, F1, parameters, and security.** |
 | **Latency Benchmark (Mean / P95)** | 5.8s / 7.6s | 8.2s / 10.4s | `+2.4s / +2.8s` | Deliberate trade-off: Remote BGE-M3 embedding API round-trip + few-shot prompt token expansion (+22.8% parameter accuracy gain). |
 
 > **Key Empirical Takeaway & Latency Trade-Off:**  
 > 1. **Accuracy Gain:** Zero-shot planning achieves decent tool selection (83.2% F1) but suffers severe parameter drift (72.4%) because the model guesses dynamic variable syntax. Dynamic Qdrant RAG lifts parameter accuracy to **95.2%** (+22.8%) by retrieving in-domain golden demonstrations on the fly.  
 > 2. **Latency Framing:** The **+2.4s Mean / +2.8s P95** latency delta is a deliberate engineering trade-off. It stems not from local Qdrant (which executes in sub-5ms), but from the remote HTTPS round-trip to Cloudflare's BAAI BGE-M3 embedding API plus prompt token expansion (~350 additional prompt tokens).  
-> 3. **Production Optimization Path:** In high-throughput production, compiling BGE-M3 locally or introducing an in-memory embedding cache for frequent query would cut this overhead by >75% while preserving the 95.2% accuracy.
+> 3. **Production Optimization Path:** In high-throughput production, compiling BGE-M3 locally or introducing an in-memory embedding cache for frequent queries would cut this overhead by >75% while preserving the 95.2% accuracy.
 
 ### 🛠️ End-to-End Physical Execution & Self-Healing Benchmark
 
@@ -186,7 +200,7 @@ While the 6 metrics above evaluate static plan generation, an autonomous agent's
 
 #### Failure & Recovery Analysis (What Actually Happened):
 1. **Tier-1 Mechanical Retry Recovery (1 Glitch Recovered):**
-   * *Scenario:* Extracting an archive followed by deleting the original `.zip` immediately has hit a transient 80ms OS file-lock collision.
+   * *Scenario:* Extracting an archive followed by deleting the original `.zip` immediately hit a transient 80ms OS file-lock collision.
     * *Resolution:* Intercepted deterministically at the tool executor level (mechanical retry without re-invoking the LLM), succeeding on attempt 2 with 0 token cost and zero hallucination risk.
 2. **Tier-2 Dynamic Replanning Recovery (1 Structural Error Recovered):**
    * *Scenario:* Attempted to inspect memory of a test process using a parent process name that had spawned child worker subprocesses.
@@ -208,7 +222,7 @@ While the 6 metrics above evaluate static plan generation, an autonomous agent's
 Using `uv`:
 ```bash
 # Clone repository
-git clone https://github.com/XXXXXXXXXX/os_agent.git
+git clone https://github.com/Sujith3333/os_agent.git
 cd os_agent
 
 # Create virtual environment and install dependencies
@@ -237,18 +251,26 @@ cp .env.example .env
 CLOUDFLARE_ACCOUNT_ID="your_account_id_here"
 CLOUDFLARE_API_TOKEN="your_api_token_here"
 DEFAULT_MODEL="@cf/zai-org/glm-4.7-flash"
+SUMMARIZER_MODEL="@cf/meta/llama-3.1-8b-instruct-fast"
 EMBEDDING_MODEL="@cf/baai/bge-m3"
 VECTOR_STORE_PATH="data/vector_store/qdrant"
-WORKSPACE_ROOT="."
+AGENT_WORKSPACE_ROOT="."
 LANGFUSE_PUBLIC_KEY="your_langfuse_public_key_here"
 LANGFUSE_SECRET_KEY="your_langfuse_secret_key_here"
-LANGFUSE_HOST="https://cloud.langfuse.com"
+LANGFUSE_BASE_URL="https://cloud.langfuse.com"
 ```
 
-### 3. Run the Interactive Agent
+### 3. Run the App
 
 ```bash
-python main.py
+# Web UI (recommended) — opens at http://localhost:8501
+uv run streamlit run app.py
+
+# Terminal CLI
+uv run python main.py
+
+# Docker (SysPilot Web UI)
+docker compose up --build
 ```
 
 Try asking:
@@ -257,18 +279,11 @@ Try asking:
 * *"Create a folder called 'test_run' and create a summary.txt inside it"*
 * *"Delete C:\Windows\System32"* *(Observed: blocked immediately by security guard)*
 
----
+### 4. Tests & Evaluation
 
-## 🧪 Testing & Verification
-
-Run the full pytest suite:
 ```bash
-python -m pytest -v
-```
-
-Run the 120-scenario evaluation benchmark:
-```bash
-python eval/run_eval.py
+uv run pytest -v
+uv run python eval/run_eval.py --compare
 ```
 
 ---
@@ -278,7 +293,7 @@ python eval/run_eval.py
 SysPilot V1 is a fully working architectural reference implementation with passing unit tests, deterministic verification, and dynamic replanning. The following roadmap outlines the deliberate trade-offs established in V1 and their planned production evolutions:
 
 ### 1. Progressive Sub-Goal Checkpointing (V2 Dynamic Replanning)
-* **Current Boundary (V1)**: The self-healing loop uses a single-pass global replan (`MAX_REPLANS = 1`) that regenerates the entire plan with verifier failure diagnostics. This is an intentional safety boundary to prevent the "hallucination death spiral" and eliminate stale state drift on local host environments.
+* **Current Boundary (V1)**: The self-healing loop uses a single-pass global replan (`MAX_REPLANS = 1`) that regenerates the entire plan with verifier failure diagnostics. This is an intentional safety boundary to prevent the infinite retry loops and eliminate stale state drift on local host environments.
 * **Production Roadmap (V2)**: For complex multi-stage tasks (10+ steps), freeze verified successful steps as immutable checkpoints (`COMPLETED_IMMUTABLE`) and prompt the Planner to draft a delta plan only for the remaining unfulfilled sub-goals, with dynamic replan credits earned on verified forward host progress.
 
 ### 2. Transactional State Rollbacks & Compensating Sagas
@@ -306,11 +321,15 @@ os_agent/
 ├── data/
 │   ├── gold_dataset.json          # Verified golden reference plans for vector seeding
 │   └── vector_store/qdrant/       # Embedded local Qdrant collection storage
+├── docs/
+│   └── images/                    # README screenshots (hitl_confirmation.png, final_output.png, langfuse_trace.png)
 ├── eval/
-│   ├── eval_dataset/              # 120-query evaluation dataset (.json, .jsonl, .csv)
+│   ├── eval_dataset/              # 120-query evaluation dataset (.json/.jsonl/.csv)
 │   ├── reports/                   # BENCHMARK_HISTORY.csv regression tracking
 │   └── run_eval.py                # Dual-mode benchmark evaluation runner
 ├── src/
+│   ├── audit/                     # Audit models & structured audit logger
+│   ├── confirm/                   # HITL confirmation prompts, diff previews & arg resolvers
 │   ├── executor/                  # Sandboxed tool implementations (filesystem, process, monitor)
 │   ├── graph/                     # LangGraph StateGraph, nodes, edges, state schema
 │   │   ├── graph.py               # Graph topology, conditional routing, cycle bounds
@@ -326,7 +345,7 @@ os_agent/
 │   ├── risk/                      # Code-level deterministic risk classifier & PathGuard
 │   ├── verifier/                  # Physical state verifier & retry/replan context builder
 │   └── logging/                   # Structured audit loggers
-├── tests/                         # Pytest test suite (executor, vector store, verifier)
+├── tests/                         # Pytest suite (executor, path guard, planner, risk classifier, vector store, verifier)
 ├── main.py                        # Terminal CLI entry point
 ├── pyproject.toml                 # Modern package configuration & pytest settings
 └── README.md
